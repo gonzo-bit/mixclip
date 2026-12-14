@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MixClip: vertical clips from filmed DJ sets</title>
+<meta name="description" content="MixClip finds the drops, transitions and stops in a filmed DJ set and cuts vertical clips that start and end on the bar. Free and open source, for Windows.">
+<meta property="og:title" content="MixClip">
+<meta property="og:description" content="Finds the drops, transitions and stops in a filmed DJ set and cuts vertical clips on the bar. Free, for Windows.">
+<meta property="og:image" content="https://gonzo-bit.github.io/mixclip/assets/focus.webp">
+<meta name="theme-color" content="#0d0c0a">
+<link rel="icon" href="assets/icon.png">
+<style>
+@font-face { font-family: Syne; src: url(assets/Syne-Variable.ttf); font-weight: 400 800; font-display: swap; }
+@font-face { font-family: "Instrument Sans"; src: url(assets/InstrumentSans-Variable.ttf); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Azeret Mono"; src: url(assets/AzeretMono-Variable.ttf); font-weight: 100 900; font-display: swap; }
+:root { --bg: #0d0c0a; --panel: #151310; --line: #2e2922; --ink: #f3ece1; --body: #d2c9bb; --dim: #a3998b; --drop: #ff5a36; --amber: #ffb347;
+  --side: clamp(20px, 5vw, 72px); color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--body); font: 17px/1.55 "Instrument Sans", "Segoe UI", sans-serif; }
+a { color: var(--ink); text-underline-offset: 3px; text-decoration-color: var(--drop); }
+a:focus-visible, input:focus-visible + .clip { outline: 2px solid var(--amber); outline-offset: 3px; }
+h1, h2 { font-family: Syne, sans-serif; color: var(--ink); line-height: 1.02; margin: 0; text-wrap: balance; }
+h1 { font-weight: 800; font-size: clamp(40px, 8.2vw, 116px); letter-spacing: -.035em; }
+h2 { font-weight: 700; font-size: clamp(27px, 3.4vw, 44px); letter-spacing: -.02em; }
+p { margin: 0; max-width: 60ch; text-wrap: pretty; }
+.mono { font-family: "Azeret Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+header { display: flex; align-items: center; justify-content: space-between; padding: 22px var(--side); }
+header b { font: 800 19px/1 Syne, sans-serif; letter-spacing: .06em; color: var(--ink); }
+header a { font-size: 15px; }
+.hero { padding: clamp(28px, 6vh, 72px) var(--side) 0; display: grid; gap: 26px; }
+.hero p { font-size: clamp(18px, 1.6vw, 22px); max-width: 46ch; }
+.go { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; }
+.btn { display: inline-block; background: var(--drop); color: #140703; font-weight: 650; text-decoration: none; padding: 14px 22px; border-radius: 5px; }
+.btn:hover { background: #ff7150; }
+.go small { color: var(--dim); font-size: 15px; }
+
+section { padding: clamp(80px, 13vh, 150px) var(--side) 0; }
+.hero + .shot { padding-top: clamp(40px, 7vh, 72px); }
+.shot { display: grid; gap: 30px; }
+.shot .t { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px 48px; align-items: start; }
+.shot img { width: 100%; height: auto; display: block; border-radius: 7px; border: 1px solid var(--line); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 56px 40px; }
+.two > div { display: grid; gap: 14px; align-content: start; }
+.two img { width: 100%; height: auto; border-radius: 7px; border: 1px solid var(--line); margin-bottom: 8px; }
+dl { margin: 34px 0 0; display: grid; grid-template-columns: minmax(120px, 220px) 1fr; max-width: 900px; border-top: 1px solid var(--line); }
+dt, dd { margin: 0; padding: 14px 0; border-bottom: 1px solid var(--line); }
+dt { color: var(--dim); } dd { color: var(--body); }
+ol { padding-left: 1.3em; margin: 26px 0 0; max-width: 62ch; } li { padding: 5px 0 5px 6px; } li::marker { color: var(--drop); font-weight: 650; }
+footer { margin-top: clamp(90px, 14vh, 160px); padding: 28px var(--side) 40px; border-top: 1px solid var(--line); color: var(--dim); font-size: 15px; display: flex; flex-wrap: wrap; gap: 8px 28px; }
+@media (max-width: 760px) { .shot .t, .two { grid-template-columns: 1fr; } dl { grid-template-columns: 1fr; } dt { border: 0; padding-bottom: 0; } dd { padding-top: 2px; } }
+@media (prefers-reduced-motion: reduce) { .clip { transition: none; } }
+</style>
+</head>
+<body>
+<header><b>MIXCLIP</b><a href="https://github.com/gonzo-bit/mixclip">Source on GitHub</a></header>
+
+<main>
+<div class="hero">
+  <h1>Your drops,<br>cut on the bar.</h1>
+  <p>Give MixClip a video of a DJ set. It finds the drops, the transitions between songs and the stops, and turns the ones you keep into vertical clips for Reels, TikTok and Shorts.</p>
+  <div class="go"><a class="btn" href="https://github.com/gonzo-bit/mixclip/releases/latest">Download for Windows</a><small>Free and open source. About 900 MB.</small></div>
+</div>
+
+<section class="shot">
+  <img src="assets/focus.webp" width="2000" height="1250" alt="MixClip's main screen: the set's waveform on top, the list of moments on the left, and one vertical clip of a DJ in the middle with Skip, Adjust and Keep under it">
+  <div class="t"><h2>Keep the good ones, skip the rest</h2><p>Every moment is already a clip, with its build-up in front of it. Play it, press K to keep it or S to skip it, and go to the next. Missed one? Click the waveform and make your own, on the nearest bar.</p></div>
+</section>
+
+<section class="two">
+  <div><img src="assets/adjust.webp" width="2000" height="1250" alt="The Adjust screen: the whole video with a vertical box over the DJ, and the clip's bars underneath"><h2>Frame the DJ</h2><p>Drag the vertical box where you want it, or let it follow the DJ. Make the clip longer or shorter a bar at a time, so it never cuts off the beat.</p></div>
+  <div><img src="assets/finish.webp" width="2000" height="1250" alt="A clip with the words Friday Night at the top and the caption wait for it"><h2>Finish it there</h2><p>Add your logo, a line of text, your own voice, or captions made from it. The music drops under your voice and comes back for the drop.</p></div>
+</section>
+
+<section>
+  <h2>What you need</h2>
+  <dl>
+    <dt>Computer</dt><dd>Windows 11, 64-bit. Windows 10 may work but hasn't been tried.</dd>
+    <dt>Space</dt><dd>2.3 GB for MixClip, and about 2 GB for each hour of video.</dd>
+    <dt>Graphics card</dt><dd>Not needed. An NVIDIA card makes exporting faster, and most cards speed up finding people in the picture.</dd>
+    <dt>The sound</dt><dd>Best with the mixer's own recording on the video. The drops are found from the bass, so a phone recording from the crowd may find fewer.</dd>
+    <dt>Privacy</dt><dd>Your video stays on your computer. To name the songs, MixClip sends short sound fingerprints to Shazam. You can turn that off in Settings.</dd>
+  </dl>
+</section>
+
+<section>
+  <h2>Installing it</h2>
+  <ol>
+    <li>Download <span class="mono">MixClip-Setup-1.0.0.exe</span> from the <a href="https://github.com/gonzo-bit/mixclip/releases/latest">latest release</a> and open it.</li>
+    <li>Windows will say it doesn't know the publisher, because the app isn't signed. Choose <b>More info</b>, then <b>Run anyway</b>.</li>
+    <li>Open MixClip and drop in a video. It gets the set ready by itself.</li>
+  </ol>
+</section>
+</main>
+
+<footer><span>MixClip is free software under the MIT license.</span><a href="https://github.com/gonzo-bit/mixclip/issues">Report a problem</a><a href="https://github.com/gonzo-bit/mixclip/blob/main/THIRD_PARTY_NOTICES.md">What it's built on</a><span>Footage in the pictures: Yan Krukau, Pexels</span></footer>
+
+</body>
+</html>

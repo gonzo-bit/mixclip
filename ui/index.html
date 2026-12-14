@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MixClip</title>
+<link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
+<link rel="icon" type="image/png" sizes="256x256" href="icon.png">
+<link rel="stylesheet" href="style.css?v=49">
+</head>
+<body>
+<div class="app" id="app">
+
+  <header class="top">
+    <div class="brandmark">
+      <span class="wordmark">MIXCLIP</span>
+    </div>
+    <div class="set-meta">
+      <span class="label">SET</span>
+      <span class="set-title"></span>
+    </div>
+
+    <div class="seg" role="tablist" aria-label="View" id="modeSeg">
+      <button type="button" role="tab" data-mode="focus" aria-selected="true">FOCUS <kbd>F</kbd></button>
+      <button type="button" role="tab" data-mode="wall" aria-selected="false">WALL <kbd>W</kbd></button>
+    </div>
+
+    <div class="vol" id="vol">
+      <button type="button" class="vol-btn" id="muteBtn" aria-label="Sound on or off" data-tip="Sound on / off · M. Volume down / up · − and ="><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2z" fill="currentColor"/><path class="vol-waves" d="M11 5.6c.9.7 1.4 1.5 1.4 2.4s-.5 1.7-1.4 2.4M12.9 3.9c1.4 1.1 2.1 2.5 2.1 4.1s-.7 3-2.1 4.1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path class="vol-x" d="M11.2 6.2l3.6 3.6M14.8 6.2l-3.6 3.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button>
+      <input type="range" min="0" max="100" value="100" class="vol-range" id="volRange" aria-label="Volume">
+      <span class="mono vol-val" id="volVal">100</span>
+    </div>
+    <button type="button" class="btn" id="undoBtn" data-tip="Nothing to undo yet">UNDO <kbd>Z</kbd></button>
+    <button type="button" class="btn sets-btn" id="setsBtn" data-tip="Your sets: open another one, or add a new video">SET <b id="setName"></b> <kbd>O</kbd></button>
+    <button type="button" class="btn" id="keysBtn" data-tip="Every keyboard key">KEYS <kbd>?</kbd></button>
+    <button type="button" class="btn" id="settingsBtn" data-tip="Export, clip lengths, what the screen shows, your decisions">SETTINGS <kbd>P</kbd></button>
+    <div class="tally" id="tally"></div>
+    <button type="button" class="btn btn-fill" id="exportBtn">EXPORT KEPT</button>
+  </header>
+
+  <section class="timeline" aria-label="Whole set">
+    <canvas id="wave"></canvas>
+    <div class="markers" id="markers"></div>
+    <div class="playhead" id="playhead"></div>
+    <div class="hover-line" id="hoverLine"><span id="hoverTime"></span></div>
+    <div class="songs" id="songs" aria-label="Songs"></div>
+  </section>
+
+  <aside class="rail" aria-label="Moments">
+    <div class="rail-head">
+      <div class="filter" id="filterSeg" role="group" aria-label="Show">
+        <button type="button" data-filter="all" aria-pressed="true" data-tip="Every moment · 1">ALL <b></b></button>
+        <button type="button" data-filter="new" aria-pressed="false" data-tip="Not decided yet · 2">TO GO <b></b></button>
+        <button type="button" data-filter="kept" aria-pressed="false" data-tip="Only the ones you kept · 3">KEPT <b></b></button>
+        <button type="button" data-filter="skipped" aria-pressed="false" data-tip="Only the ones you skipped · 4">SKIPPED <b></b></button>
+      </div>
+      <button type="button" class="btn new-clip" id="newClipBtn" aria-pressed="false" data-tip="Make a clip MixClip didn't find: press this, then click the waveform where it happens"><span id="newClipText">+ NEW CLIP</span>&nbsp;<kbd>I</kbd></button>
+    </div>
+    <ol class="list" id="list"></ol>
+  </aside>
+
+  <main class="stage" id="stage">
+
+    <!-- FOCUS -->
+    <section class="view view-focus" id="viewFocus" aria-label="Focus">
+      <div class="focus-wrap">
+        <div class="vert" id="focusVert">
+          <div class="vert-img" id="focusImg"></div>
+          <video id="focusVideo" src="/media/review.mp4" preload="auto" playsinline></video>
+          <div class="bov" id="brandOv" hidden><div class="bblock" id="bBlock" data-tip="Drag to move it on this clip"><img id="bLogo" alt="" draggable="false"><span id="bLine"></span></div></div>
+          <div class="cov" id="capOv" hidden><div class="cbar" id="capBar" hidden></div><div class="cbox" id="capBox" data-tip="Drag to move the captions on this clip"></div></div>
+          <div class="safe" id="safeOv" hidden aria-hidden="true">
+            <div class="safe-box safe-ig"><span>INSTAGRAM</span></div>
+            <div class="safe-box safe-tt"><span>TIKTOK</span></div>
+          </div>
+          <div class="vert-info">
+            <span class="type-chip" id="focusType"></span>
+            <span class="mono" id="focusTime"></span>
+          </div>
+          <span class="mono vert-clock" id="focusClock" data-tip="Where you are in the clip / how long the clip is"></span>
+          <div class="vert-bars" id="focusBars"></div>
+        </div>
+        <div class="decide">
+          <button type="button" class="btn btn-big btn-skip" id="skipBtn">SKIP <kbd>S</kbd></button>
+          <button type="button" class="btn btn-big" id="adjustBtn">ADJUST <kbd>A</kbd></button>
+          <button type="button" class="btn btn-big btn-keep" id="keepBtn">KEEP <kbd>K</kbd></button>
+        </div>
+        <button type="button" class="btn btn-undecide" id="undecideBtn" hidden data-tip="Neither kept nor skipped: it goes back to TO GO">BACK TO UNDECIDED <kbd>U</kbd></button>
+        <p class="keys"><kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> a bar · <kbd>↑</kbd><kbd>↓</kbd> moment · <kbd>N</kbd> next to decide · <kbd>Z</kbd> undo · <kbd>?</kbd> all keys</p>
+      </div>
+
+      <div class="side">
+        <div class="card">
+          <span class="label">CLIP</span>
+          <dl class="facts">
+            <dt>What</dt><dd id="factWhat" class="what-fact"></dd>
+            <dt>Length</dt><dd id="factLen"></dd>
+            <dt>Bars</dt><dd id="factBars"></dd>
+            <dt>Frame</dt><dd id="factFrame"></dd>
+            <dt>Tempo</dt><dd id="factBpm"></dd>
+            <dt>Score</dt><dd id="factScore"></dd>
+            <dt>Crowd (video)</dt><dd id="factCrowd"></dd>
+            <dt>Shazam says</dt><dd id="factSong" class="song-fact"></dd>
+            <dt>Key</dt><dd id="factKey"></dd>
+          </dl>
+        </div>
+        <div class="card">
+          <span class="label" data-tip="For this clip only. How long the fade is and how loud live in Settings">SOUND · THIS CLIP</span>
+          <label class="sw-row"><input type="checkbox" role="switch" class="sw" id="optFade" checked><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span><span id="optFadeLabel">Fade in and out</span></label>
+          <label class="sw-row"><input type="checkbox" role="switch" class="sw" id="optLoud" checked><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>Match loudness</label>
+        </div>
+        <div class="card vc" id="voiceCard">
+          <span class="label" data-tip="All of it goes on the exported clip. A raw copy without it is a switch on the Export page">ON TOP · THIS CLIP</span>
+          <p class="set-note top-note" id="topNote"></p>
+          <label class="sw-row"><input type="checkbox" role="switch" class="sw" id="optBrand"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>Show the logo and words on the frame <kbd>B</kbd></label>
+          <label class="sw-row" data-tip="Roughly where the apps put their buttons, name and caption (published guides, not the apps' own numbers)"><input type="checkbox" role="switch" class="sw" id="optSafe"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>Show Instagram and TikTok's buttons <kbd>G</kbd></label>
+          <span class="label vc-sub">LOGO</span>
+          <div class="set-row"><span>Logo</span><select id="clipLogo" aria-label="This clip's logo"></select></div>
+          <div class="set-btns"><button type="button" class="btn" id="clipLogoAll" data-tip="Put this clip's logo (or no logo) on every kept clip">USE ON ALL KEPT CLIPS</button></div>
+          <span class="label vc-sub">WORDS</span>
+          <div class="set-row set-folder look-words"><span>Words</span>
+            <input type="text" id="clipWho" spellcheck="false" maxlength="80"></div>
+          <div class="set-btns">
+            <button type="button" class="btn" id="clipWhoSet" data-tip="Use the set's who-and-where line (Settings)">SET'S LINE</button>
+            <button type="button" class="btn" id="clipWhoNone">NO WORDS</button>
+            <button type="button" class="btn" id="clipPlace" data-tip="Put the logo and words back in the corner from Settings">BACK TO THE CORNER</button></div>
+          <div id="lineStyle" data-tip="How the words look, on every clip of this set">
+            <div class="set-row"><span>Font</span><select id="lineFont" aria-label="Font of the words"></select></div>
+            <div class="set-row"><span>Backdrop</span><div class="sseg" id="lineBack">
+              <button type="button" data-v="none">NONE</button><button type="button" data-v="outline">OUTLINE</button><button type="button" data-v="shadow">SHADOW</button><button type="button" data-v="box">BOX</button></div></div>
+            <div class="set-row" data-tip="How the words line up with the logo"><span>Line up</span><div class="sseg" id="lineAlign">
+              <button type="button" data-v="left">LEFT</button><button type="button" data-v="center">CENTER</button><button type="button" data-v="right">RIGHT</button></div></div>
+            <div class="set-row vc-colours"><span>Colours</span>
+              <label>text <input type="color" id="lineColor"></label>
+              <label>backdrop <input type="color" id="lineBackColor"></label>
+              <input type="range" id="lineOp" min="0" max="100" aria-label="Backdrop opacity" data-tip="How solid the backdrop is"></div>
+            <p class="set-note">The words look the same on every clip of this set.</p></div>
+          <p class="set-note" id="lookNote"></p>
+          <span class="label vc-sub">VOICE</span>
+          <div class="set-btns">
+            <button type="button" class="btn" id="vRec">● RECORD</button>
+            <button type="button" class="btn" id="vPick" data-tip="A recording from your phone or anywhere: m4a, mp3, wav, even a video">PICK A FILE</button>
+            <button type="button" class="btn btn-danger" id="vRemove">REMOVE</button>
+            <input type="file" id="vFile" accept="audio/*,video/*" hidden></div>
+          <div class="vmeter" id="vMeter" hidden><i></i></div>
+          <p class="set-note" id="vRecLine"></p>
+          <div class="set-row"><span>Where</span><div class="sseg" id="vWhere">
+            <button type="button" data-v="start" data-tip="Your voice over the first bars, the music low under it">OVER THE START</button>
+            <button type="button" data-v="before" data-tip="The clip starts earlier, by whole bars, so the part you picked begins as you finish">BEFORE THE CLIP</button>
+            <button type="button" data-v="any" data-tip="Drag it along the strip">ANYWHERE</button></div></div>
+          <div class="vstrip" id="vStrip" data-tip="The clip, bar by bar (orange: the moment). The shaded part is where the music is low"><i class="vduck" id="vDuck" hidden></i><div class="vblock" id="vBlock" hidden></div><i class="vhead" id="vHead"></i></div>
+          <p class="set-note" id="vNote"></p>
+          <span class="label vc-sub">CAPTIONS</span>
+          <div class="set-btns">
+            <button type="button" class="btn" id="capMake" data-tip="Heard on this computer; nothing is sent anywhere">MAKE FROM VOICE</button>
+            <button type="button" class="btn" id="capEdit">TYPE CAPTIONS</button>
+            <button type="button" class="btn" id="capNone">NO CAPTIONS</button></div>
+          <div id="capStyle">
+            <div class="set-row"><span>Look</span><select id="capPreset" aria-label="Caption look"></select><button type="button" class="btn" id="capSaveLook">SAVE LOOK</button></div>
+            <div class="set-row"><span>Font</span><select id="capFont" aria-label="Font"></select></div>
+            <div class="set-row"><span>Words</span><div class="sseg" id="capMode">
+              <button type="button" data-v="line">LINE BY LINE</button><button type="button" data-v="word">WORD BY WORD</button></div></div>
+            <div class="set-row"><span>Backdrop</span><div class="sseg" id="capBack">
+              <button type="button" data-v="none">NONE</button><button type="button" data-v="outline">OUTLINE</button><button type="button" data-v="shadow">SHADOW</button><button type="button" data-v="box">BOX</button><button type="button" data-v="bar">BAR</button></div></div>
+            <div class="set-row vc-colours"><span>Colours</span>
+              <label data-tip="The words">text <input type="color" id="capColor"></label>
+              <label data-tip="Outline, shadow, box or bar">backdrop <input type="color" id="capBackColor"></label>
+              <input type="range" id="capOp" min="0" max="100" aria-label="Backdrop opacity" data-tip="How solid the backdrop is">
+              <label data-tip="The word being said, word by word">highlight <input type="color" id="capHi"></label></div>
+            <div class="set-row"><span>Size</span><input type="range" id="capSize" min="28" max="140" step="2" aria-label="Caption size"><span class="mono dim" id="capSizeVal"></span></div>
+            <div class="set-btns">
+              <button type="button" class="btn" id="capAll">USE ON ALL KEPT CLIPS</button>
+              <button type="button" class="btn" id="capPlace">BACK TO THE MIDDLE</button></div>
+          </div>
+          <p class="set-note" id="capNote"></p>
+        </div>
+      </div>
+      <audio id="voiceAudio" preload="auto"></audio>
+    </section>
+
+    <!-- ADJUST -->
+    <section class="view view-adjust" id="viewAdjust" aria-label="Adjust" hidden>
+      <div class="adjust-main">
+        <div class="land" id="land">
+          <div class="land-img" id="landImg"></div>
+          <video id="adjVideo" src="/media/review.mp4" preload="metadata" playsinline></video>
+          <div class="crop" id="crop" tabindex="0" aria-label="Vertical frame, drag or use left and right arrows">
+            <span class="crop-grip">DRAG</span>
+          </div>
+        </div>
+
+        <div class="liquid" id="frameSlider">
+          <span class="label">FRAME</span>
+          <div class="liquid-track">
+            <input type="range" min="0" max="1000" value="500" class="liquid-range" id="frameRange" aria-label="Frame position">
+            <div class="liquid-draw" aria-hidden="true"><div class="liquid-fill" id="liqFill"></div><div class="liquid-knob" id="liqKnob"></div></div>
+          </div>
+          <span class="mono liquid-val" id="frameVal">50%</span>
+        </div>
+
+        <div class="ruler" id="ruler" aria-label="Bars"></div>
+        <div class="moves" id="moves">
+          <span class="label">MOVES</span>
+          <div class="moves-track" id="movesTrack" aria-label="The frame's moves in this clip: click a diamond to go to it"><i class="moves-head" id="movesHead"></i></div>
+          <span class="mono dim moves-say" id="movesSay">still frame</span>
+          <div class="moves-btns">
+            <button type="button" class="btn" id="followBtn" title="Finds the DJ in every frame and moves the frame with them, in a few smooth keyframes">FOLLOW THE DJ <kbd>D</kbd></button>
+            <button type="button" class="btn" id="moveAddBtn" title="A keyframe at the playhead: then drag the frame to where it should be at that moment">+ MOVE HERE</button>
+            <button type="button" class="btn" id="moveDelBtn" title="Deletes the keyframe at the playhead">DELETE MOVE <kbd>Del</kbd></button>
+            <button type="button" class="btn" id="moveClearBtn" title="Back to one still frame, where the clip starts">STILL FRAME</button>
+          </div>
+        </div>
+        <div class="nudge">
+          <div class="nudge-group">
+            <span class="label">START</span>
+            <button type="button" class="btn" data-nudge="in:-1">EARLIER <kbd>[</kbd></button>
+            <button type="button" class="btn" data-nudge="in:1">LATER <kbd>]</kbd></button>
+          </div>
+          <div class="nudge-group">
+            <span class="label">END</span>
+            <button type="button" class="btn" data-nudge="out:-1">SHORTER <kbd>,</kbd></button>
+            <button type="button" class="btn" data-nudge="out:1">LONGER <kbd>.</kbd></button>
+          </div>
+          <div class="nudge-group" id="ownTools" hidden>
+            <span class="label">MOVE</span>
+            <button type="button" class="btn" data-move="-8" data-tip="The whole clip, 8 bars earlier">−8</button>
+            <button type="button" class="btn" data-move="-1" data-tip="The whole clip, a bar earlier">−1</button>
+            <button type="button" class="btn" data-move="1" data-tip="The whole clip, a bar later">+1</button>
+            <button type="button" class="btn" data-move="8" data-tip="The whole clip, 8 bars later">+8</button>
+            <button type="button" class="btn" id="removeBtn" data-tip="Takes this clip out of the list (undo brings it back)">REMOVE CLIP</button>
+          </div>
+          <button type="button" class="btn btn-fill" id="doneBtn">DONE <kbd>Enter</kbd></button>
+        </div>
+      </div>
+      <div class="adjust-side">
+        <span class="label">VERTICAL PREVIEW</span>
+        <div class="vert vert-small" id="adjVert"><div class="vert-img" id="adjImg"></div><canvas id="adjCanvas"></canvas><span class="mono vert-clock" id="adjClock"></span><div class="vert-bars" id="adjBars"></div></div>
+        <p class="keys"><kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> frame · click a bar to jump</p>
+        <span class="mono dim" id="adjLen"></span>
+      </div>
+    </section>
+
+    <!-- WALL -->
+    <section class="view view-wall" id="viewWall" aria-label="Wall" hidden>
+      <div class="wall" id="wall"></div>
+    </section>
+  </main>
+
+  <div class="keysheet" id="keysheet" role="dialog" aria-label="Keyboard keys" hidden>
+    <div class="keysheet-card">
+      <div class="keysheet-head"><span class="label">KEYS</span><button type="button" class="btn" id="keysClose">CLOSE <kbd>Esc</kbd></button></div>
+      <div class="keysheet-cols">
+        <section><h3>Everywhere</h3><dl>
+          <dt><kbd>Space</kbd></dt><dd>play / pause the clip</dd>
+          <dt><kbd>R</kbd></dt><dd>play again from the first bar</dd>
+          <dt><kbd>M</kbd></dt><dd>sound off / on</dd>
+          <dt><kbd>−</kbd> <kbd>=</kbd></dt><dd>volume down / up</dd>
+          <dt><kbd>K</kbd></dt><dd>keep</dd>
+          <dt><kbd>S</kbd> <kbd>X</kbd></dt><dd>skip</dd>
+          <dt><kbd>U</kbd></dt><dd>back to undecided (neither kept nor skipped)</dd>
+          <dt><kbd>I</kbd></dt><dd>make your own clip: then click the waveform</dd>
+          <dt><kbd>N</kbd></dt><dd>next moment still to decide</dd>
+          <dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>show all · to go · kept · skipped</dd>
+          <dt><kbd>Z</kbd></dt><dd>undo · <kbd>Shift</kbd> <kbd>Z</kbd> redo · Ctrl+Z works too</dd>
+          <dt><kbd>F</kbd></dt><dd>back to Focus</dd>
+          <dt><kbd>P</kbd></dt><dd>settings</dd>
+          <dt><kbd>O</kbd></dt><dd>sets: open or add one</dd>
+          <dt><kbd>E</kbd></dt><dd>export the kept clips</dd>
+          <dt><kbd>?</kbd></dt><dd>this list</dd>
+        </dl></section>
+        <section><h3>Focus</h3><dl>
+          <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>previous / next moment</dd>
+          <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>a bar back / forward inside the clip</dd>
+          <dt><kbd>A</kbd> <kbd>Enter</kbd></dt><dd>adjust this clip</dd>
+          <dt><kbd>V</kbd></dt><dd>record your voice on the clip · again to stop</dd>
+          <dt><kbd>C</kbd></dt><dd>write or edit its captions</dd>
+          <dt><kbd>B</kbd></dt><dd>show the logo and words</dd>
+          <dt><kbd>G</kbd></dt><dd>show where the apps' buttons go</dd>
+          <dt><kbd>W</kbd></dt><dd>the wall</dd>
+        </dl>
+        <h3>Wall</h3><dl>
+          <dt>arrows</dt><dd>move around the wall</dd>
+          <dt>hover</dt><dd>silent preview</dd>
+          <dt><kbd>Enter</kbd></dt><dd>open in Focus</dd>
+          <dt><kbd>W</kbd> <kbd>Esc</kbd></dt><dd>back to Focus</dd>
+        </dl></section>
+        <section><h3>Adjust</h3><dl>
+          <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>move the frame · with <kbd>Shift</kbd> a big step</dd>
+          <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>start a bar earlier / later</dd>
+          <dt><kbd>,</kbd> <kbd>.</kbd></dt><dd>end a bar shorter / longer</dd>
+          <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>previous / next moment</dd>
+          <dt>ruler</dt><dd>click a bar to jump there</dd>
+          <dt><kbd>D</kbd></dt><dd>follow the DJ: the frame moves with them</dd>
+          <dt>drag</dt><dd>with moves, sets the frame at the playhead</dd>
+          <dt><kbd>Del</kbd></dt><dd>delete the move at the playhead</dd>
+          <dt><kbd>Enter</kbd> <kbd>Esc</kbd></dt><dd>done</dd>
+        </dl></section>
+      </div>
+    </div>
+  </div>
+
+  <div class="keysheet sheet" id="capSheet" role="dialog" aria-label="Captions" hidden>
+    <div class="keysheet-card cap-card" tabindex="-1">
+      <div class="keysheet-head"><span class="label">CAPTIONS · THIS CLIP</span><button type="button" class="btn" id="capSheetCancel">CANCEL <kbd>Esc</kbd></button></div>
+      <div class="cap-line cap-head"><span>FROM (s)</span><span>WORDS</span><span>TO (s)</span><span></span></div>
+      <div id="capLines"></div>
+      <div class="set-btns"><button type="button" class="btn" id="capAdd">ADD A LINE</button>
+        <button type="button" class="btn btn-keep" id="capSheetDone">DONE <kbd>Ctrl</kbd><kbd>Enter</kbd></button></div>
+      <p class="set-note" id="capSheetNote"></p>
+    </div>
+  </div>
+  <div class="keysheet sheet" id="settingsSheet" role="dialog" aria-label="Settings" hidden>
+    <div class="keysheet-card set-card">
+      <div class="keysheet-head"><span class="label">SETTINGS</span><span class="dim set-saved" id="setSaved"></span><button type="button" class="btn" id="setClose">CLOSE <kbd>Esc</kbd></button></div>
+      <div class="set-cols">
+        <section>
+          <h3>Export</h3>
+          <div class="set-row"><span>Size</span><div class="sseg">
+            <button type="button" data-set="export.width" data-val="1080">1080 × 1920</button>
+            <button type="button" data-set="export.width" data-val="720">720 × 1280</button></div></div>
+          <div class="set-row"><span>Quality</span><div class="sseg">
+            <button type="button" data-set="export.quality" data-val="high">BEST</button>
+            <button type="button" data-set="export.quality" data-val="balanced">BALANCED</button>
+            <button type="button" data-set="export.quality" data-val="small">SMALLER FILES</button></div></div>
+          <div class="set-row"><span>Encoder</span><div class="sseg">
+            <button type="button" data-set="export.encoder" data-val="auto" data-tip="The graphics card does the work (NVIDIA cards, fast); if it can't, the processor takes over">GRAPHICS CARD</button>
+            <button type="button" data-set="export.encoder" data-val="cpu" data-tip="Slower, same picture">PROCESSOR ONLY</button></div></div>
+          <div class="set-row"><span>Fade in and out</span><div class="sseg">
+            <button type="button" data-set="export.fade_beats" data-val="0">OFF</button>
+            <button type="button" data-set="export.fade_beats" data-val="0.5">½ BEAT</button>
+            <button type="button" data-set="export.fade_beats" data-val="1">1 BEAT</button>
+            <button type="button" data-set="export.fade_beats" data-val="2">2 BEATS</button></div></div>
+          <label class="sw-row"><input type="checkbox" role="switch" class="sw" data-set="export.loudness"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>Match loudness</label>
+          <div class="set-row"><span>Loudness target</span><div class="sseg">
+            <button type="button" data-set="export.lufs" data-val="-14" data-tip="What Instagram, TikTok and YouTube play at">−14 LUFS</button>
+            <button type="button" data-set="export.lufs" data-val="-11">−11</button>
+            <button type="button" data-set="export.lufs" data-val="-9" data-tip="Club loud: platforms turn it down">−9</button></div></div>
+          <div class="set-row set-folder"><span>Folder</span>
+            <input type="text" id="setFolder" spellcheck="false" placeholder="next to the set">
+            <button type="button" class="btn" id="setFolderSave">SAVE</button>
+            <button type="button" class="btn" id="setFolderOpen">OPEN</button></div>
+          <p class="set-note" id="setFolderNote"></p>
+          <label class="sw-row"><input type="checkbox" role="switch" class="sw" data-set="export.auto_name"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>Name the clips for me</label>
+          <p class="set-note">The mix's name, the clip's number and what it is: My Mix - Clip 01 - Drop.mp4. Off: clip_01_drop_1-40.mp4.</p>
+          <h3>On top of the clips</h3>
+          <p class="set-note" id="setBrandNote"></p>
+          <div class="set-row"><span>Logos</span><div class="logo-shelf" id="logoShelf"></div></div>
+          <div class="set-btns"><button type="button" class="btn" id="logoAdd" data-tip="A PNG with a see-through background works best; a JPG works too">ADD A LOGO</button>
+            <input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden></div>
+          <label class="sw-row"><input type="checkbox" role="switch" class="sw" data-set="export.end_card"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>End on the logo (last 2 bars)</label>
+          <div class="set-row"><span>Where</span><div class="sseg">
+            <button type="button" data-set="export.brand_corner" data-val="tl">TOP LEFT</button>
+            <button type="button" data-set="export.brand_corner" data-val="tr">TOP RIGHT</button>
+            <button type="button" data-set="export.brand_corner" data-val="bl">BOTTOM LEFT</button>
+            <button type="button" data-set="export.brand_corner" data-val="br">BOTTOM RIGHT</button></div></div>
+          <div class="set-row"><span>Size</span><div class="sseg">
+            <button type="button" data-set="export.brand_size" data-val="s">SMALL</button>
+            <button type="button" data-set="export.brand_size" data-val="m">MEDIUM</button>
+            <button type="button" data-set="export.brand_size" data-val="l">LARGE</button></div></div>
+          <div class="set-row set-folder"><span>Who and where</span>
+            <input type="text" id="setWho" spellcheck="false" maxlength="80" placeholder="the DJ · the night · the place">
+            <button type="button" class="btn" id="setWhoSave">SAVE</button></div>
+          <h3>Voice</h3>
+          <div class="set-row set-folder"><span>Microphone</span><select id="setMic" aria-label="Microphone"></select></div>
+          <div class="set-row set-folder"><span>Play back through</span><select id="setOut" aria-label="Play back through"></select></div>
+          <div class="set-btns"><button type="button" class="btn" id="setMicAllow">SHOW NAMES</button></div>
+          <p class="set-note" id="setVoiceNote"></p>
+        </section>
+        <section>
+          <h3>Clips</h3>
+          <p class="set-note set-lead">Drops and stops start and end on these, counted from the moment:</p>
+          <div class="set-row"><span>Bars before</span><div class="sseg">
+            <button type="button" data-set="clips.before" data-val="4">4</button>
+            <button type="button" data-set="clips.before" data-val="8">8</button>
+            <button type="button" data-set="clips.before" data-val="16">16</button></div></div>
+          <div class="set-row"><span>Bars after</span><div class="sseg">
+            <button type="button" data-set="clips.after" data-val="8">8</button>
+            <button type="button" data-set="clips.after" data-val="16">16</button>
+            <button type="button" data-set="clips.after" data-val="32">32</button></div></div>
+          <p class="set-note">Blends cover the whole changeover. A clip you've already lengthened or shortened keeps its own length.</p>
+          <div class="set-row"><span>Follow the DJ</span><div class="sseg">
+            <button type="button" data-set="clips.follow" data-val="calm">CALM</button>
+            <button type="button" data-set="clips.follow" data-val="close">CLOSE</button></div></div>
+          <p class="set-note">Calm moves the frame only when the DJ would leave the middle of it, a few times a minute at most, and often holds one still frame. Close stays nearer to them and moves more.</p>
+          <label class="sw-row"><input type="checkbox" role="switch" class="sw" data-set="songs.auto"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>Name the songs with Shazam when a set is added</label>
+          <p class="set-note">Only a fingerprint of 12 seconds every 30 seconds goes to Shazam, never the sound itself. A name is Shazam's guess, often the original of an edit. Blends are found from these names.</p>
+          <label class="sw-row"><input type="checkbox" role="switch" class="sw" data-set="people.auto"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>Find people automatically</label>
+          <p class="set-note" id="setPeopleNote"></p>
+          <h3>Review screen</h3>
+          <label class="sw-row"><input type="checkbox" role="switch" class="sw" data-set="screen.show.drop"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>Show drops</label>
+          <label class="sw-row"><input type="checkbox" role="switch" class="sw" data-set="screen.show.rewind"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>Show stops</label>
+          <label class="sw-row"><input type="checkbox" role="switch" class="sw" data-set="screen.show.blend"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>Show blends (Shazam's, and those heard in the sound)</label>
+          <label class="sw-row"><input type="checkbox" role="switch" class="sw" data-set="screen.show.crowd"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>Show crowd moments</label>
+          <label class="sw-row"><input type="checkbox" role="switch" class="sw" data-set="screen.hover_preview"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>Silent preview when hovering on the Wall</label>
+          <label class="sw-row"><input type="checkbox" role="switch" class="sw" data-set="screen.advance_after_decide"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>After Keep or Skip, go to the next clip</label>
+        </section>
+        <section>
+          <h3>Your decisions</h3>
+          <p class="set-note" id="setDecisions"></p>
+          <div class="set-btns"><button type="button" class="btn" id="setBackup">DOWNLOAD A BACKUP</button><button type="button" class="btn" id="setRestore" data-tip="A file from DOWNLOAD A BACKUP, or a review.backup-….json from the set's folder">RESTORE A BACKUP</button><input type="file" id="restoreFile" accept=".json,application/json" hidden><button type="button" class="btn btn-danger" id="setClear">CLEAR ALL DECISIONS</button></div>
+          <h3>This set</h3>
+          <dl class="set-info" id="setInfo"></dl>
+          <div class="set-btns"><button type="button" class="btn" id="setReset">RESET SETTINGS TO DEFAULTS</button></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div class="drop-veil" id="dropVeil" hidden><span>DROP A VIDEO TO ADD IT AS A SET</span></div>
+  <div class="keysheet sheet" id="setsSheet" role="dialog" aria-label="Sets" hidden>
+    <div class="keysheet-card xp-card sets-card">
+      <div class="keysheet-head"><span class="label">SETS</span><button type="button" class="btn" id="setsClose">CLOSE <kbd>Esc</kbd></button></div>
+      <p class="xp-sum" id="setsSum"></p>
+      <ol class="xp-list sets-list" id="setsList"></ol>
+      <div id="prepBox" hidden>
+        <h3 id="prepTitle"></h3>
+        <ol class="xp-list" id="prepList"></ol>
+        <p class="xp-msg" id="prepMsg"></p>
+        <div class="set-btns xp-actions">
+          <button type="button" class="btn" id="prepStop" hidden>STOP</button>
+          <button type="button" class="btn" id="prepAgain" hidden>CARRY ON</button>
+          <button type="button" class="btn btn-fill" id="prepOpen" hidden>OPEN IT</button>
+        </div>
+      </div>
+      <h3>Add a set</h3>
+      <div class="set-row set-folder">
+        <button type="button" class="btn btn-fill" id="setsBrowse" hidden>BROWSE…</button>
+        <input type="text" id="setsPath" spellcheck="false" placeholder="or paste its path: D:\Sets\night.mp4" aria-label="The video's path">
+        <button type="button" class="btn" id="setsAdd">ADD</button></div>
+      <p class="xp-msg" id="setsErr"></p>
+      <label class="sw-row"><input type="checkbox" role="switch" class="sw" data-set="songs.auto"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>Name its songs with Shazam (sends a fingerprint of the sound, never the sound)</label>
+      <label class="sw-row"><input type="checkbox" role="switch" class="sw" data-set="people.auto"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>Find the people in it, for Follow the DJ</label>
+      <p class="set-note">Pick the video, or drag it from File Explorer onto this window. MixClip then makes its sound, a small review copy, the song names, keys, the people scan and the moments, one step after another, and keeps them in a folder next to the video. The video itself is only ever read.</p>
+    </div>
+  </div>
+
+  <div class="keysheet sheet" id="exportSheet" role="dialog" aria-label="Export" hidden>
+    <div class="keysheet-card xp-card">
+      <div class="keysheet-head"><span class="label">EXPORT KEPT CLIPS</span><button type="button" class="btn" id="xpClose">CLOSE <kbd>Esc</kbd></button></div>
+      <p class="xp-sum" id="xpSum"></p>
+      <dl class="set-info" id="xpOpts"></dl>
+      <ol class="xp-list" id="xpList"></ol>
+      <div id="xpRawRow" hidden><label class="sw-row"><input type="checkbox" role="switch" class="sw" id="xpRaw"><span class="wsd-sw" aria-hidden="true"><i class="wsd-win"><i class="wsd-un"><i class="wsd-body"></i></i></i></span>Also save a raw copy</label>
+        <p class="set-note" id="xpRawNote"></p></div>
+      <p class="xp-msg" id="xpMsg"></p>
+      <div class="set-btns xp-actions">
+        <button type="button" class="btn" id="xpSettings">CHANGE SETTINGS</button>
+        <button type="button" class="btn" id="xpCancel" hidden>STOP</button>
+        <button type="button" class="btn" id="xpOpen" hidden>OPEN FOLDER</button>
+        <button type="button" class="btn btn-fill" id="xpStart">START EXPORT</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="notice" id="notice" role="alert" hidden><span id="noticeText"></span><button type="button" class="btn btn-fill" id="noticeBtn">RELOAD</button></div>
+  <div class="tip" id="tip" role="tooltip"></div>
+</div>
+<script src="voice.js?v=49"></script>
+<script src="app.js?v=49"></script>
+</body>
+</html>

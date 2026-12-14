@@ -1,0 +1,19 @@
+name: Something went wrong
+description: A crash, a wrong cut, or anything that didn't work
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what MixClip did instead. Screenshots help.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Windows version and graphics card
+      placeholder: Windows 11, NVIDIA RTX 4060
+  - type: textarea
+    attributes:
+      label: The log
+      description: The last lines of %LOCALAPPDATA%\MixClip\logs\mixclip.log. Remove any file names you'd rather keep private.
+      render: text
