@@ -19,6 +19,8 @@ Reels, TikTok and Shorts. Free, no account, and your video never leaves your com
   raised hands in the picture.
 - **Cuts on the bar.** Every clip starts and ends on a bar line, and you make it longer or shorter a bar at a time.
 - **Makes it vertical.** Drag the 9:16 box where you want it, or let it follow the DJ.
+- **Fills the frame your way.** Each clip can be full screen, the whole picture, or a wider piece of it, over a blurred copy
+  of itself or plain black.
 - **Lets you make your own.** Click anywhere on the waveform for a new clip on the nearest bar.
 - **Finishes the clip.** Your logo, a line of text, a voiceover, and captions made from your voice. 13 fonts, or add yours.
 - **Exports properly.** From the original video, with matched loudness and short fades. 1080 × 1920 or 720 × 1280.
@@ -29,7 +31,7 @@ Reels, TikTok and Shorts. Free, no account, and your video never leaves your com
 
 ## Install
 
-1. Download `MixClip-Setup-1.0.0.exe` from the [latest release](https://github.com/gonzo-bit/mixclip/releases/latest) (about 900 MB) and open it.
+1. Download `MixClip-Setup-1.1.0.exe` from the [latest release](https://github.com/gonzo-bit/mixclip/releases/latest) (about 900 MB) and open it.
 2. Windows will warn that it doesn't know the publisher, because the app isn't signed. Choose **More info**, then
    **Run anyway**. The release page lists the file's SHA-256 if you want to check it.
 3. Open MixClip and drop in a video.
@@ -42,7 +44,9 @@ hasn't been tried.
 1. **Add a set.** Drop the video on the window. MixClip gets it ready by itself: the beats, the song names, the people,
    the moments. You can start going through the clips as soon as they appear.
 2. **Go through the clips.** <kbd>K</kbd> keep, <kbd>S</kbd> skip, <kbd>A</kbd> adjust, <kbd>I</kbd> make a new one, <kbd>Z</kbd> undo, <kbd>?</kbd> every key.
-3. **Finish them** if you want: logo, words, voice, captions.
+3. **Finish them** if you want: logo, words, voice, captions. **Picture · this clip** sets how the picture fills the frame:
+   **Full screen**, **Whole** or **Wider**, with **Blur** or **Black** behind it. **Use on all kept clips** copies the choice
+   to the rest.
 4. **Export kept.** The clips land in one folder, named like `Friday Set - Clip 01 - Drop.mp4`.
 
 It works best when the video carries the mixer's own recording. The drops are found from the bass, so a phone recording
@@ -107,6 +111,28 @@ To build the installer, get the files listed in `packaging\cache-README.md`, the
 | `tests\` | Tests, most of them on sound and video made on the spot |
 
 </details>
+
+## Let an AI model make clips
+
+MixClip has a connector (an MCP server) for AI apps on your computer, such as Claude or Codex. The AI can look at your sets,
+make clips, choose how the picture fills the frame, preview them and export them. Its clips appear in your list as **AI PICK**, and keeping or skipping them stays
+your choice: it can't change a clip you've decided on, delete anything or post. MixClip sends nothing online for this, but the
+AI app sees the frames it asks for. From source, add this to your AI app's MCP settings, with your own folder:
+
+```json
+{
+  "mcpServers": {
+    "mixclip": {
+      "command": "C:\\path\\to\\mixclip\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "mixclip", "mcp"],
+      "env": { "PYTHONPATH": "C:\\path\\to\\mixclip\\engine" }
+    }
+  }
+}
+```
+
+With the installed app instead, `command` is `python\python.exe` inside MixClip's folder (`%LOCALAPPDATA%\Programs\MixClip`),
+written out in full, and the `env` line isn't needed.
 
 ## Good to know
 

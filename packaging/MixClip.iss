@@ -3,7 +3,7 @@
 ; For one person, in their own Programs folder: no administrator needed. What a person makes with MixClip (settings,
 ; logos, the list of sets) is in %LOCALAPPDATA%\MixClip and beside their videos, and neither an update nor the uninstaller touches it.
 ; /DTrial makes a copy with its own name and icons, to try out beside a real one.
-#define Version "1.0.0"
+#define Version "1.1.0"
 #ifdef Trial
   #define Name "MixClip Trial"
   #define Id "{{7A1D2C54-6B0E-4C53-9C1B-3E5B7C0F9A12}"

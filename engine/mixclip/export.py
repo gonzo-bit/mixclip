@@ -20,12 +20,13 @@ import tempfile
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Callable
 
 from . import files
 from .follow import pan_at
+from .looks import BLUR, front_box, wide_window, wider
 
 TYPE_NAME = {"drop": "drop", "rewind": "stop", "blend": "blend", "crowd": "crowd",
              "own": "pick"}   # own: a clip made from scratch on the review screen
@@ -98,6 +99,8 @@ class ClipSpec:
     place: tuple | None = None   # where this clip's logo and line sit (fractions of the frame); None = the corner
     voice: dict | None = None    # {"file": WAV path, "at": seconds into the clip, "len": seconds} (voice.py)
     caps: dict | None = None     # {"lines": [...], "style": {...}, "place": [x, y] or None} (captions.py)
+    look: str = "full"           # how the picture fills the frame (looks.py)
+    box: tuple | None = None     # where the look puts the picture; worked out from the video when it is exported
     missing: str = ""            # something the clip should have had but can't: told with the finished clip
 
     @property
@@ -180,16 +183,44 @@ def source(spec: ClipSpec, src: Path) -> list[str]:
     return ["-ss", f"{spec.start - lead(spec):.3f}", "-t", f"{spec.duration + lead(spec):.3f}", "-i", str(src)]
 
 
+def _crop(spec: ClipSpec, src_w: int, src_h: int, w: int, h: int) -> str:
+    """A w x h window on the video, where the clip's position or moves put it."""
+    pts = clip_moves(spec)
+    x = 2 * round(min(1.0, max(0.0, pts[0][1])) * (src_w - w) / 2)
+    y = 2 * round((src_h - h) / 4)
+    return f"crop={w}:{h}:{min(x, src_w - w)}:{y}" if len(pts) == 1 else f"crop=w={w}:h={h}:x='(iw-ow)*({_moving_x(pts)})':y={y}"
+
+
+def _front(spec: ClipSpec, src_w: int, src_h: int, w: int, h: int, sdr: str) -> str:
+    """The picture in front of a look that isn't full screen, w x h."""
+    crop = ""
+    if spec.look.startswith("wide"):
+        to = lambda x: wider(x, src_w, src_h)   # noqa: E731
+        crop = _crop(replace(spec, crop_x=to(spec.crop_x), pan=spec.pan and [[t, to(x)] for t, x in spec.pan]),
+                     src_w, src_h, *wide_window(src_w, src_h)) + ","
+    return f"{crop}scale={w}:{h}:flags=lanczos,setsar=1,{sdr}format=yuv420p"
+
+
 def video_filter(spec: ClipSpec, src_w: int, src_h: int, settings: ExportSettings, info: dict | None = None) -> str:
     info = info or {}
-    pts = clip_moves(spec)
-    x, w, h = crop_window(src_w, src_h, pts[0][1])
-    y = 2 * round((src_h - h) / 4)
-    crop = f"crop={w}:{h}:{x}:{y}" if len(pts) == 1 else f"crop=w={w}:h={h}:x='(iw-ow)*({_moving_x(pts)})':y={y}"
+    _, w, h = crop_window(src_w, src_h, 0)
+    crop, sdr = _crop(spec, src_w, src_h, w, h), to_sdr(info)
     square = f"scale={src_w}:{src_h},setsar=1," if info.get("squash") else ""   # a camcorder's narrow pixels, made square
     # the cut rarely falls on a frame: start the picture at 0 like the sound, within one frame of the cut
-    return (f"trim=start={lead(spec):.3f},setpts=PTS-STARTPTS,{square}{crop},scale={settings.width}:{settings.height}:flags=lanczos,setsar=1,"
-            f"{to_sdr(info)}format=yuv420p")
+    start = f"trim=start={lead(spec):.3f},setpts=PTS-STARTPTS,{square}"
+    box = front_box(spec.look, src_w, src_h)
+    if box is None:
+        return f"{start}{crop},scale={settings.width}:{settings.height}:flags=lanczos,setsar=1,{sdr}format=yuv420p"
+    fx, fy, fw, fh = (2 * round(v * settings.width / 1080 / 2) for v in box)
+    front = _front(spec, src_w, src_h, fw, fh, sdr)
+    if spec.look.endswith("-black"):
+        return f"{start}{front},pad={settings.width}:{settings.height}:{fx}:{fy}:black"
+    (bw, bh), sigma, light = BLUR   # blurred small, which is quick and the same at every export size
+    dark = f"lutyuv=y=(val-16)*{light}+16:u=(val-128)*{light}+128:v=(val-128)*{light}+128"
+    return (f"{start}split[front][back];"
+            f"[back]{crop},scale={bw}:{bh}:flags=area,setsar=1,{sdr}format=yuv420p,gblur=sigma={sigma},"
+            f"scale={settings.width}:{settings.height}:flags=bicubic,{dark},setsar=1[blur];"
+            f"[front]{front}[picture];[blur][picture]overlay={fx}:{fy},format=yuv420p")
 
 
 def fade_seconds(spec: ClipSpec, settings: ExportSettings) -> float:
@@ -421,6 +452,7 @@ def export_clips(
         out = result.folder / clip_filename(first + n - 1, spec, mix)
         part = out.with_name(out.stem + ".part.mp4")   # renamed when whole: a cut-off file never looks finished
         on_event({"kind": "clip", "n": n, "total": total, "name": out.name})
+        spec.box = front_box(spec.look, info["width"], info["height"])   # the words, logo and captions go by it
         t0 = time.time()
         measured = measure_loudness(src, spec, settings, ffmpeg) if settings.loudness and spec.loud else None
         cancelled, code, err = False, 1, ""

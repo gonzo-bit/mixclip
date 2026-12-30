@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .export import ClipSpec, ExportSettings, _video_codec
+from .looks import CLEAR, front_box, words_bottom
 from .voice import audio_graph
 
 LINE_DEFAULT = {"color": "#F4EAE0", "back": "box", "backColor": "#07060A", "backOpacity": 0.88,
@@ -122,7 +123,9 @@ def layout(spec: ClipSpec, brand: BrandSpec, w: int, h: int, text_w: int | None 
     The logo and the words are one block, as wide as the wider of the two; the other lines up in it (the line's align).
     text_w is the words' real width (text_width); without it, an estimate.
     Corners keep 64 px from the sides, 120 from the top, and out of the bottom sixth (brand file 13: Instagram's
-    caption and buttons). A clip's own place puts the block's top left there, pulled back inside the frame."""
+    caption and buttons). A clip's own place puts the block's top left there, pulled back inside the frame.
+    In a look that isn't full screen (looks.py), words on their own go where the look has its line, and a logo goes in
+    that corner of the picture; captions without a place of their own have that spot first."""
     from .captions import font_info
 
     s, k = w / 1080, SIZES.get(brand.size, 1.0)
@@ -137,9 +140,13 @@ def layout(spec: ClipSpec, brand: BrandSpec, w: int, h: int, text_w: int | None 
     look = line_style(brand.line)
     cw = 0.6 if look["font"] == "nippo" else font_info(look["font"])["wide"]   # Nippo as it always was
     size = 0.0
-    if who:
-        size = max(12 * s * k, min(40 * s * k, (w - 2 * mx) / (cw * len(who))))   # long lines shrink to fit
     bw = max(2, round(14 * s * k))
+    box = (spec.box or front_box(spec.look, 16, 9)) if spec.look != "full" else None
+    room = (CLEAR[2] - CLEAR[0]) * s - 2 * bw if box else w - 2 * mx
+    if who:
+        size = max(12 * s * k, min(40 * s * k, room / (cw * len(who))))   # long lines shrink to fit
+        if box and (tw := text_w or cw * size * len(who)) > room:   # wider than its letters' average: exactly to the edges
+            size, text_w = size * room / tw, round(room)
     line_h = round(size * 1.2) + 2 * bw if who else 0
     block_h = logo_h + gap + line_h if who else logo_h
     tw = (text_w if text_w is not None else round(cw * size * len(who))) if who else 0
@@ -156,6 +163,9 @@ def layout(spec: ClipSpec, brand: BrandSpec, w: int, h: int, text_w: int | None 
         above = over if not has_logo else 0   # words on their own: their box starts above them
         below = h - block_h + (bw if who else 0)   # block_h counts the box's top edge, which sits in the gap
         x0, y0 = max(left, min(x0, w - right - block_w)), max(above, min(y0, below))
+    elif box:
+        x0, y0 = _look_place(spec, brand, box, has_logo, block_w / s, (block_h - 2 * bw + over if who else logo_h) / s, over / s)
+        x0, y0 = round(x0 * s), round(y0 * s)
     else:
         corner = brand.corner if brand.corner in ("tl", "tr", "bl", "br") else "tl"
         x0 = w - mx - block_w if corner[1] == "r" else mx
@@ -163,6 +173,23 @@ def layout(spec: ClipSpec, brand: BrandSpec, w: int, h: int, text_w: int | None 
     text_y = y0 + logo_h + gap
     return {"logo": logo, "aspect": aspect, "logo_x": x0 + lined_up(logo_bw), "logo_y": y0, "logo_w": logo_w, "logo_h": logo_h, "who": who,
             "size": size, "bw": bw, "look": look, "text_x": x0 + lined_up(tw), "text_y": text_y}
+
+
+def _look_place(spec: ClipSpec, brand: BrandSpec, box: tuple, logo: bool, bw: float, bh: float, over: float) -> tuple[float, float]:
+    """The top left of the logo-and-words block, bw x bh, in 1080 units, bh with the edge
+    of the words' box in it; over: how far that box reaches past the words."""
+    x, y, w, h = box
+    has_caps = bool(spec.caps and spec.caps.get("lines") and not spec.caps.get("place"))
+    spot, on_picture = words_bottom(box), words_bottom(box) > y
+    if not logo:   # words on their own, in the middle
+        if not has_caps:
+            return 540 - bw / 2, spot - bh
+        return 540 - bw / 2, (y if on_picture else y + h) + 36 + over
+    corner = brand.corner if brand.corner in ("tl", "tr", "bl", "br") else "tl"
+    left, right = max(CLEAR[0], x + 36) + over, min(CLEAR[2], x + w - 36) - over
+    low = corner[0] == "b" and not (has_caps and on_picture)
+    return (max(CLEAR[0] + over, right - bw) if corner[1] == "r" else min(left, CLEAR[2] - over - bw)), \
+        (min(CLEAR[3], y + h) - 36 - bh if low else y + 36)
 
 
 def _ff(hex_colour: str) -> str:
@@ -247,4 +274,4 @@ def _write_captions(spec: ClipSpec, work: Path) -> str:
         return ""
     from .captions import write_ass
 
-    return write_ass(spec.caps, work)
+    return write_ass(spec.caps, work, (spec.box or front_box(spec.look, 16, 9)) if spec.look != "full" else None)

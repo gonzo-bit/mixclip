@@ -28,6 +28,14 @@ function capRows(text, max) {
   for (const w of text.split(/\s+/).filter(Boolean)) { if (out.length && out[out.length - 1].length + 1 + w.length <= max) out[out.length - 1] += " " + w; else out.push(w); }
   return out.length ? out : [""];
 }
+// the rows a line takes, and the middle of them: its own place, or where the clip's look has its words (captions.ass_document)
+function capPlaced(m, line, st) {
+  const box = frontBox(m), said = timedWords(line).map((w) => w.w).join(" "), max = capMaxChars(st);
+  const rows = capRows(said, box && said === said.toUpperCase() ? Math.max(8, Math.floor(max / 1.2)) : max);
+  if (m.caps.place || !box) return { rows, at: m.caps.place || CAP_PLACE };
+  const pad = { box: st.size * 0.22, bar: st.size * 0.3 }[st.back] || 0, half = rows.length * st.size * (VC.byKey[st.font]?.lh || 1.2) / 2 + pad;
+  return { rows, at: [0.5, Math.max(270 + half, wordsBottom(box) - half) / 1920] };
+}
 function timedWords(line) {
   const text = line.text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean), ws = line.words || [];
   if (ws.length && ws.length === text.length) return text.map((t, i) => ({ w: t, s: ws[i].s, e: ws[i].e }));
@@ -47,8 +55,7 @@ function paintCaps(m = cur(), ct = null) {
   ov.hidden = !line || !VC.fonts.length;
   if (ov.hidden) return;
   const st = capStyle(m), f = VC.byKey[st.font] || { lh: 1.2 }, sc = $("#focusVert").clientWidth / 1080;
-  const [cx, cy] = m.caps.place || CAP_PLACE, fs = st.size * f.lh;
-  const words = timedWords(line), rows = capRows(words.map((w) => w.w).join(" "), capMaxChars(st));
+  const { rows, at: [cx, cy] } = capPlaced(m, line, st), fs = st.size * f.lh, words = timedWords(line);
   let idx = words.length - 1;
   if (st.mode === "word" && ct != null) { idx = 0; words.forEach((w, i) => { if (i === 0 || w.s <= ct) idx = i; }); }
   let k = 0;
@@ -63,6 +70,7 @@ function paintCaps(m = cur(), ct = null) {
   Object.assign(box.style, { fontFamily: `"cap-${st.font}"`, fontSize: `${st.size * sc}px`, lineHeight: `${fs * sc}px`, color: st.color,
     textShadow: st.back === "shadow" ? `${Math.max(2, st.size * 0.06) * sc}px ${Math.max(2, st.size * 0.06) * sc}px 0 ${back}` : "none" });
   if (!box.classList.contains("drag")) { box.style.left = `${cx * 1080 * sc}px`; box.style.top = `${cy * 1920 * sc}px`; }
+  VC.capAt = [cx, cy];   // a drag starts from here
   box.style.setProperty("--hi", st.hi);
   box.style.setProperty("--stroke", st.back === "outline" ? `${2 * Math.max(2, st.size * 0.07) * sc}px` : "0px");
   box.style.setProperty("--stroke-c", back);
@@ -108,7 +116,7 @@ function voiceStop() {
 function changeClip(i, label, fn) {
   const m = state.moments[i], before = snap(i), inBefore = m.inBars;
   fn(m); save(); record(i, before, `${label} at ${fmt(m.time)}`);
-  if (i === state.sel) { if (m.inBars !== inBefore) renderAll(); else { paintVoice(); paintCaps(); } }
+  if (i === state.sel) { if (m.inBars !== inBefore) renderAll(); else { paintVoice(); paintCaps(); if (lookOf(m) !== "full") paintLook(); } }
 }
 function shiftCaps(m, d) {
   if (!m.caps?.fromVoice || !d) return;
@@ -361,7 +369,7 @@ function paintVoice() {
   $("#capOp").value = Math.round(st.backOpacity * 100); $("#capSize").value = st.size; $("#capSizeVal").textContent = st.size;
   $("#capHi").disabled = off || st.mode !== "word";
   $("#capBackColor").disabled = $("#capOp").disabled = off || st.back === "none";
-  $("#capPlace").disabled = off || !caps?.place;
+  $("#capPlace").disabled = off || !caps?.place; $("#capPlace").textContent = lookOf(m) === "full" ? "BACK TO THE MIDDLE" : "BACK TO ITS PLACE";
   if (!$("#capNote").textContent.startsWith("Listening")) $("#capNote").textContent = !caps ? (vo ? "MAKE FROM VOICE turns your voice into captions on this computer, or type your own." : "Type captions, or record a voice and make them from it.")
     : `${caps.lines.length} line${caps.lines.length === 1 ? "" : "s"}. Drag them on the frame to move them.`;
 }
@@ -433,7 +441,7 @@ function wireVoice() {
   box.addEventListener("click", (e) => e.stopPropagation());
   box.addEventListener("pointerdown", (e) => {
     e.stopPropagation(); e.preventDefault(); box.setPointerCapture(e.pointerId);
-    const sc = $("#focusVert").clientWidth / 1080, [cx, cy] = cur().caps?.place || CAP_PLACE;
+    const sc = $("#focusVert").clientWidth / 1080, [cx, cy] = VC.capAt || CAP_PLACE;
     cd = { sx: e.clientX, sy: e.clientY, x: cx * 1080, y: cy * 1920, sc, u: screenZoom() * sc, moved: false }; box.classList.add("drag");
   });
   box.addEventListener("pointermove", (e) => {

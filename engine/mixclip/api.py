@@ -24,11 +24,14 @@ from typing import Callable
 from .export import TYPE_NAME, ClipSpec, ExportSettings, export_clips, fit_mix, next_number
 from .follow import FOLLOW_STYLES, follow_path
 from .job import Job
+from .looks import LOOKS
 from .people import load_people, needs_scan, scan_job
 from .prepare import duration_of, has_sound, space_problem
 from .prepare import prepare as prepare_set
 from .sets import SetList
+from .shots import find_cuts
 from . import files
+from .ai import AiClips
 from .logos import LogoShelf
 from .voice import convert_voice
 
@@ -174,6 +177,9 @@ def _clip_spec(c: dict, job_dir: Path | None = None, shelf=None) -> ClipSpec:
     bars = _int_in(c.get("bars"), 1, 1000, -1)
     if bars < 1:
         raise ValueError("bad bars")
+    look = c.get("look") if c.get("look") is not None else "full"
+    if look not in LOOKS:
+        raise ValueError("bad look")
     fade = c.get("fade", True)
     loud = c.get("loud", True)
     who = c.get("who")
@@ -187,7 +193,7 @@ def _clip_spec(c: dict, job_dir: Path | None = None, shelf=None) -> ClipSpec:
     return ClipSpec(start=start, end=end, crop_x=crop_x, bpm=bpm, type=c["type"], set_time=set_time, bars=bars,
                     fade=fade if isinstance(fade, bool) else True, loud=loud if isinstance(loud, bool) else True,
                     pan=_pan(c.get("pan")), who=who.strip()[:120] if isinstance(who, str) else None, logo=logo, place=place,
-                    voice=_voice(c.get("voice"), job_dir, end - start), caps=_caps(c.get("caps")),
+                    voice=_voice(c.get("voice"), job_dir, end - start), caps=_caps(c.get("caps")), look=look,
                     missing=_voice_gone(c.get("voice"), job_dir))
 
 
@@ -294,6 +300,8 @@ class ReviewApi:
                      ("POST", "/api/transcribe")) and isinstance(data, dict) \
                 and isinstance(data.get("job"), str) and Path(data["job"]) != self.job.dir:
             return 409, {"error": "this page still shows another set: reload it"}   # never save or export into the wrong set
+        if route == ("GET", "/api/ai"):        # clips an AI model made (mcp.py), for the screen to pick up
+            return 200, {"clips": AiClips(self.job).all(), "job": str(self.job.dir)}
         if route == ("GET", "/api/people"):
             return 200, self.people_status()
         if route == ("GET", "/api/state"):
@@ -464,7 +472,8 @@ class ReviewApi:
             why = {"off": "switch on Find people automatically in Settings",
                    "failed": f"the scan failed ({ps['error']})", "no_review_copy": "the set has no review copy yet"}
             return 409, {"error": "no people scan for this set yet: " + why.get(ps["state"], "it starts in a moment")}
-        pan = follow_path(people, start, end, style=self.settings()["clips"]["follow"])
+        pan = follow_path(people, start, end, style=self.settings()["clips"]["follow"],
+                          cuts=find_cuts(self.job.dir / "review.mp4", start, end))
         return 200, {"pan": pan, "why": "" if pan else "nobody close enough to follow in this clip (a crowd shot?)"}
 
     # ---- sets: adding, getting ready, opening ----

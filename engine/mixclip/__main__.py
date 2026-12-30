@@ -3,7 +3,8 @@
   python -m mixclip review [<video>]    the review screen at http://127.0.0.1:8795: the last set, or this video
                                         (added and got ready in the background if it's new)
   python -m mixclip analyse <video> [--job DIR] [--to SECONDS]
-  python -m mixclip people <video> [--job DIR]   (who is in the picture, for Follow the DJ and crowd moments)"""
+  python -m mixclip people <video> [--job DIR]   (who is in the picture, for Follow the DJ and crowd moments)
+  python -m mixclip mcp                 the connector an AI model uses (started by the AI app, not by hand)"""
 
 from __future__ import annotations
 
@@ -37,12 +38,17 @@ def main(argv: list[str] | None = None) -> int:
     pp = sub.add_parser("people", help="find the people in the review copy (Follow the DJ, crowd moments)")
     pp.add_argument("video", type=Path)
     pp.add_argument("--job", type=Path, default=None, help="job folder (default: next to the video)")
+    sub.add_parser("mcp", help="the connector for AI models (started by the AI app)")
     args = p.parse_args(argv)
     say_running()
     use_bundled()
     bring_over()
     settings, sets = data_dir() / "settings.json", data_dir() / "sets.json"
 
+    if args.cmd == "mcp":
+        from .mcp import serve
+
+        return serve(data_dir())
     if args.cmd == "add":
         return add(args.video, sets, settings)
     if args.cmd == "review":

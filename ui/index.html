@@ -67,6 +67,7 @@
         <div class="vert" id="focusVert">
           <div class="vert-img" id="focusImg"></div>
           <video id="focusVideo" src="/media/review.mp4" preload="auto" playsinline></video>
+          <canvas id="focusCanvas" hidden></canvas>
           <div class="bov" id="brandOv" hidden><div class="bblock" id="bBlock" data-tip="Drag to move it on this clip"><img id="bLogo" alt="" draggable="false"><span id="bLine"></span></div></div>
           <div class="cov" id="capOv" hidden><div class="cbar" id="capBar" hidden></div><div class="cbox" id="capBox" data-tip="Drag to move the captions on this clip"></div></div>
           <div class="safe" id="safeOv" hidden aria-hidden="true">
@@ -103,6 +104,17 @@
             <dt>Shazam says</dt><dd id="factSong" class="song-fact"></dd>
             <dt>Key</dt><dd id="factKey"></dd>
           </dl>
+        </div>
+        <div class="card vc">
+          <span class="label" data-tip="How the picture fills the vertical frame. The preview shows it as it will export">PICTURE · THIS CLIP</span>
+          <div class="sseg look-shape" id="lookShape">
+            <button type="button" data-v="full" data-tip="The vertical cut fills the frame">FULL SCREEN</button>
+            <button type="button" data-v="whole" data-tip="All of the picture, across the frame">WHOLE</button>
+            <button type="button" data-v="wide" data-tip="A wider, almost square piece of the picture">WIDER</button></div>
+          <div class="set-row"><span>Behind it</span><div class="sseg" id="lookBack">
+            <button type="button" data-v="blur" data-tip="The same clip, blurred and darker">BLUR</button><button type="button" data-v="black">BLACK</button></div></div>
+          <div class="set-btns"><button type="button" class="btn" id="lookAll" data-tip="Put this clip's picture choice on every kept clip">USE ON ALL KEPT CLIPS</button></div>
+          <p class="set-note" id="pictureNote"></p>
         </div>
         <div class="card">
           <span class="label" data-tip="For this clip only. How long the fade is and how loud live in Settings">SOUND · THIS CLIP</span>
@@ -184,6 +196,7 @@
         <div class="land" id="land">
           <div class="land-img" id="landImg"></div>
           <video id="adjVideo" src="/media/review.mp4" preload="metadata" playsinline></video>
+          <div class="crop-wide" id="cropWide" hidden aria-hidden="true"><span>SHOWS IN FRONT</span></div>
           <div class="crop" id="crop" tabindex="0" aria-label="Vertical frame, drag or use left and right arrows">
             <span class="crop-grip">DRAG</span>
           </div>

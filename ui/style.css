@@ -177,7 +177,9 @@ label:has(> .sw) { position: relative; }
 #focusVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 50%; }
 .view-focus .vert { cursor: pointer; }
 #adjVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
-#adjCanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#adjCanvas, #focusCanvas, .tile-look { position: absolute; inset: 0; width: 100%; height: 100%; }
+#focusCanvas[hidden], .tile-look[hidden], .crop-wide[hidden] { display: none; }
+.look-shape { margin-bottom: 8px; }
 #adjVert { cursor: pointer; }
 .tile-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .tile.sel { outline: 2px solid var(--ink-primary); outline-offset: 2px; }
@@ -313,6 +315,10 @@ label:has(> .sw) { position: relative; }
 .crop { position: absolute; top: 0; bottom: 0; aspect-ratio: 9 / 16; border: 2px solid var(--ink-primary); border-radius: 2px; cursor: grab;
   box-shadow: 0 0 0 100vmax rgba(4,5,8,.62); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 8px; touch-action: none; }
 .crop:active { cursor: grabbing; }
+/* a look shows more than the vertical frame: that part stays bright, and the frame only places it */
+.crop.behind { box-shadow: none; border-style: dashed; }
+.crop-wide { position: absolute; border: 2px solid var(--accent); border-radius: 2px; box-shadow: 0 0 0 100vmax rgba(4,5,8,.62); pointer-events: none; }
+.crop-wide span { position: absolute; left: 6px; top: 6px; font: 600 9px/1 var(--font-mono); letter-spacing: .14em; color: var(--ink-primary); background: rgba(4,5,8,.62); padding: 4px 6px; border-radius: 3px; }
 .crop-grip { font: 600 9px/1 var(--font-mono); letter-spacing: .14em; color: var(--ink-primary); background: rgba(4,5,8,.62); padding: 4px 6px; border-radius: 3px; }
 
 .liquid { display: grid; grid-template-columns: auto 1fr 44px; gap: 12px; align-items: center; }

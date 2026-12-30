@@ -10,10 +10,11 @@ const css = (name) => getComputedStyle(document.documentElement).getPropertyValu
 const TYPE_VAR = { drop: "--t-drop", rewind: "--t-rewind", crowd: "--t-crowd", blend: "--t-blend", own: "--t-own" };
 // the stop finder can't tell a rewind from a DJ stop or a cut, and blends come from Shazam: both say so
 const TYPE_LABEL = { drop: "DROP", rewind: "STOP", crowd: "CROWD", blend: "BLEND?", own: "YOUR PICK" };
-const label = (m) => (m.type === "crowd" && m.visualOnly ? "CROWD?" : m.type === "blend" && m.source === "sound" ? "BLEND? (HEARD)"
+const label = (m) => (m.ai ? "AI PICK" : m.type === "crowd" && m.visualOnly ? "CROWD?" : m.type === "blend" && m.source === "sound" ? "BLEND? (HEARD)"
   : TYPE_LABEL[m.type] || m.type.toUpperCase());
 const mkey = (m) => `${m.type}@${m.time.toFixed(2)}`;
 function whatHappened(m) {
+  if (m.ai) return `${m.note ? `${m.note.replace(/([^.!?])$/, "$1.")} ` : ""}Made by an AI model. Keep it, skip it, or change it like any other: once you do, the AI can't change it.`;
   if (m.type === "own") return "A clip you made yourself. In Adjust, MOVE shifts it along the set a bar at a time.";
   if (m.type === "drop") return m.absent != null ? `The bass comes back after ${m.absent} bars without it.` : "The bass comes back.";
   if (m.type === "rewind") return `The music stops for ${m.length} s. A rewind, a DJ stop or a cut? Check by ear.`
@@ -59,7 +60,7 @@ const getPath = (o, p) => p.split(".").reduce((x, k) => (x == null ? x : x[k]), 
 function setPath(o, p, v) { const ks = p.split("."), last = ks.pop(); ks.reduce((x, k) => (x[k] ??= {}), o)[last] = v; }
 const shown = (m) => !m.gone && state.settings?.screen?.show?.[m.type] !== false;
 function fadeText() { const b = state.settings.export.fade_beats; return b === 0 ? "off in Settings" : b === 0.5 ? "½ beat" : `${b} beat${b === 1 ? "" : "s"}`; }
-function isTouched(m) { return !m.gone && (m.state !== "new" || m.inBars !== m.defIn || m.outBars !== m.defOut || m.cropX !== 0.5 || m.fade !== true || m.loud !== true || hasMoves(m) || m.place != null || m.who != null || m.logo != null || m.voice != null || m.caps != null); }
+function isTouched(m) { return !m.gone && (m.state !== "new" || m.inBars !== m.defIn || m.outBars !== m.defOut || m.cropX !== 0.5 || m.fade !== true || m.loud !== true || hasMoves(m) || m.place != null || m.who != null || m.logo != null || m.voice != null || m.caps != null || lookOf(m) !== "full" || !!m.ai); }
 
 /* ---------- filter: look at one decision at a time (the moment you're on stays in view until you move on) ---------- */
 const FILTERS = { all: "ALL", new: "TO GO", kept: "KEPT", skipped: "SKIPPED" };
@@ -121,6 +122,7 @@ async function load() {
   state.who = typeof saved?.who === "string" ? saved.who : "";   // the who-and-where line on the clips, per set
   state.line = saved?.line && typeof saved.line === "object" ? saved.line : null;   // the words' look, per set
   if (saved?.v === 2) addOwn(saved.own);
+  state.aiGone = Array.isArray(saved?.aiGone) ? saved.aiGone : [];   // AI clips you removed: they stay away
   // nothing found at all: a clip of your own to start from, halfway through
   if (!state.moments.length && state.bars.length) addOwn([{ time: state.bars[Math.floor(state.bars.length / 2)] }]);
   if (saved?.v === 2) state.moments.forEach((m) => {
@@ -138,6 +140,7 @@ async function load() {
   if (st?.review_damaged) showNotice("This set's saved decisions couldn't be read: the file is damaged, so it's kept aside next to the set (review.damaged-….json). "
     + (local ? "What this window remembered is shown." : "The set starts with nothing decided."), "OK", hideNotice);
   if (push) save();
+  await checkAi(true);
   watchPeople();
 }
 // drops and stops take the Settings length unless you've changed that clip; blends keep their whole changeover
@@ -177,9 +180,46 @@ function addOwn(list) {
   for (const o of Array.isArray(list) ? list.slice(0, 1000) : []) {
     if (typeof o?.time !== "number" || !(o.time >= 0 && o.time < state.peaks.duration)) continue;
     const m = ownMoment(o), was = state.moments.find((x) => x.type === "own" && mkey(x) === mkey(m));
+    if (typeof o.ai === "string") Object.assign(was || m, { ai: o.ai, aiRev: o.rev || 0, aiSig: o.sig || "", note: String(o.note || "") });
     if (was) was.gone = false; else state.moments.push(m);
   }
 }
+/* ---------- clips an AI model made, through MixClip's connector (ai.json in the set's folder) ---------- */
+// what an AI clip is made of, as one short code: if it's no longer what the AI sent, you changed it, and yours stays
+const AI_FIELDS = ["inBars", "outBars", "cropX", "pan", "fade", "loud", "place", "who", "logo", "voice", "caps"];
+function aiSig(m) {
+  let h = 5381; const s = JSON.stringify([+m.time.toFixed(2), ...AI_FIELDS.map((f) => m[f] ?? null),
+    ...(lookOf(m) === "full" ? [] : [m.look])]);   // only when there is one: clips from before looks keep their code
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+const aiYours = (m) => m.gone || m.state !== "new" || aiSig(m) !== m.aiSig;
+// puts new and changed AI clips in the list, undecided; returns how many. Nothing is saved by this: your next change saves them too
+function takeAi(clips) {
+  let n = 0;
+  for (const c of Array.isArray(clips) ? clips.slice(0, 500) : []) {
+    if (typeof c?.id !== "string" || typeof c.time !== "number" || !(c.time >= 0 && c.time < state.peaks.duration) || state.aiGone.includes(c.id)) continue;
+    let m = state.moments.find((x) => x.ai === c.id);
+    if (m ? c.rev <= m.aiRev || aiYours(m) : state.moments.some((x) => x.type === "own" && !x.gone && Math.abs(x.time - c.time) < 0.05)) continue;
+    if (!m) state.moments.push(m = ownMoment({ time: c.time, bpm: c.bpm }));
+    Object.assign(m, { ai: c.id, aiRev: c.rev, note: String(c.note || "").slice(0, 300), inBars: c.inBars, outBars: c.outBars, defIn: c.inBars, defOut: c.outBars, anaIn: null,
+      cropX: c.cropX, pan: c.pan || null, followed: !!c.followed, fade: c.fade !== false, loud: c.loud !== false, place: null, who: "", logo: null, voice: null, caps: c.caps || null, look: c.look && lookOf(c) !== "full" ? c.look : null });
+    m.aiSig = aiSig(m); n++;
+  }
+  return n;
+}
+let aiSeen = "";
+async function checkAi(first = false) {
+  if (!state.api || state.noSet || document.hidden) return;
+  let r; try { r = await api("GET", "/api/ai"); } catch { return; }
+  const now = JSON.stringify((Array.isArray(r.clips) ? r.clips : []).map((c) => [c?.id, c?.rev]));
+  if (now === aiSeen || r.job !== state.setInfo?.job) return;
+  aiSeen = now;
+  const n = takeAi(r.clips);
+  if (first || !n) return;
+  renderAll(); toast(`${n === 1 ? "A clip" : `${n} clips`} from an AI: look for AI PICK in the list`, "info");
+}
+setInterval(checkAi, 4000);
 function startPlacing(on = !state.placing) {
   if (on && !state.bars.length) return toast("This set has no bar lines yet, so a clip can't be placed", "info");
   state.placing = on; $(".timeline").classList.toggle("placing", on); $("#newClipBtn").setAttribute("aria-pressed", String(on));
@@ -227,15 +267,16 @@ let syncT = 0;
 function orphansOf(m) {
   const have = new Set(state.moments.map(mkey));
   return Object.fromEntries(Object.entries(m || {}).filter(([k, s]) => !have.has(k) && s
-    && (["kept", "skipped"].includes(s.state) || s.voice || s.caps || s.who != null || s.logo || s.pan)));
+    && (["kept", "skipped"].includes(s.state) || s.voice || s.caps || s.who != null || s.logo || s.pan || s.look)));
 }
 // this browser's copy, out of the way but not lost
 function setAside() { const s = localStorage.getItem(STORE_KEY); if (s) localStorage.setItem(`${STORE_KEY}:aside`, s); }
 function reviewDoc() {
   return { v: 2, saved: Date.now(), who: state.who || "", ...(state.line ? { line: state.line } : {}),
-    own: state.moments.filter((m) => m.type === "own" && !m.gone).map((m) => ({ time: m.time, bpm: m.bpm })), m: { ...state.orphans, ...Object.fromEntries(state.moments.filter(isTouched).map((m) => [mkey(m),
+    own: state.moments.filter((m) => m.type === "own" && !m.gone).map((m) => ({ time: m.time, bpm: m.bpm, ...(m.ai ? { ai: m.ai, rev: m.aiRev, sig: m.aiSig, note: m.note } : {}) })),
+    aiGone: [...new Set([...(state.aiGone || []), ...state.moments.filter((m) => m.ai && m.gone).map((m) => m.ai)])].filter((id) => !state.moments.some((m) => m.ai === id && !m.gone)), m: { ...state.orphans, ...Object.fromEntries(state.moments.filter(isTouched).map((m) => [mkey(m),
     { inBars: m.inBars, outBars: m.outBars, cropX: m.cropX, state: m.state, fade: m.fade, loud: m.loud, pan: hasMoves(m) ? m.pan : null, followed: hasMoves(m) && !!m.followed,
-      place: m.place ?? null, who: m.who ?? null, logo: m.logo ?? null, voice: m.voice ?? null, caps: m.caps ?? null }])) } };
+      place: m.place ?? null, who: m.who ?? null, logo: m.logo ?? null, voice: m.voice ?? null, caps: m.caps ?? null, look: lookOf(m) === "full" ? null : m.look }])) } };
 }
 function save() {
   if (state.saveStale) return staleNotice();   // another window saved this set after this one loaded: nothing more from here
@@ -407,11 +448,105 @@ function renderFocus() {
   $("#keepBtn").innerHTML = `${m.state === "kept" ? "KEPT ✓" : "KEEP"} <kbd>K</kbd>`;
   $("#skipBtn").innerHTML = `${m.state === "skipped" ? "SKIPPED" : "SKIP"} <kbd>S</kbd>`;
   $("#undecideBtn").hidden = m.state === "new";
-  paintLook(); paintVoice(); paintCaps();
+  paintLook(); paintVoice(); paintCaps(); paintFocusPicture();
 }
 
 // big screens zoom the whole screen (style.css): mouse positions come in screen pixels, sizes and places in page pixels
 function screenZoom() { const v = $("#focusVert"); return v.offsetWidth ? v.getBoundingClientRect().width / v.offsetWidth : 1; }
+
+/* ---------- the look: how the picture fills the frame (looks.py works it out the same way, export.py draws it) ---------- */
+const LOOKS = ["full", "whole", "wide", "whole-black", "wide-black"];
+const lookOf = (m) => (LOOKS.includes(m.look) ? m.look : "full");   // none, or one this MixClip doesn't know: full screen
+const lookName = (m) => { const [a, b] = lookOf(m).split("-"); return { full: "full screen", whole: "whole picture", wide: "wider picture" }[a] + (a === "full" ? "" : b ? " over black" : " over blur"); };
+const lookKey = (shape, black) => (shape === "full" ? null : black ? `${shape}-black` : shape);
+const evenUp = (x) => 2 * Math.floor(x / 2 + 0.5);
+// where the picture in front goes, in 1080x1920 units: [x, y, w, h], or null when it fills the frame
+function frontBox(m, ar = state.ar || 16 / 9) {
+  const look = lookOf(m); if (look === "full") return null;
+  if (look.startsWith("wide")) return [0, 270, 1080, 980];
+  const s = Math.min(1080 / ar, 980), w = Math.min(1080, evenUp(s * ar)), h = Math.min(980, evenUp(s));
+  return [evenUp((1080 - w) / 2), Math.min(Math.max(270, evenUp(824 - h / 2)), 1250 - h), w, h];
+}
+const wordsBottom = ([, y, , h]) => (y - 306 >= 130 ? y - 36 : Math.min(1215, y + h - 35));
+// the piece of a W x H video the wider picture shows, and a 9:16 position as the wider one with the same middle
+const wideBox = (W, H) => (H * 1080 > W * 980 ? [W, (W * 980) / 1080] : [(H * 1080) / 980, H]);
+function wider(x, W, H) {
+  const n = cropBox(W, H)[0], w = wideBox(W, H)[0], room = W - w;
+  return room < 1 ? 0.5 : Math.min(1, Math.max(0, (x * (W - n) + (n - w) / 2) / room));
+}
+const wideAt = (m, t, W, H) => (hasMoves(m) ? panAt(m.pan.map(([kt, x]) => [kt, wider(x, W, H)]), t) : wider(m.cropX, W, H));
+// draws the clip's picture at time t the way the export will, from the video or a still of it
+const blurCv = {};
+function drawLook(cv, src, W, H, m, t) {
+  const box = frontBox(m, W / H), g = cv.getContext("2d"), k = cv.width / 1080, [sw, sh] = cropBox(W, H);
+  const cut = (to, x, y, w, h) => to.drawImage(src, cropAt(m, t) * (W - sw), (H - sh) / 2, sw, sh, x, y, w, h);
+  if (!box) return cut(g, 0, 0, cv.width, cv.height);
+  if (lookOf(m).endsWith("-black")) { g.fillStyle = "#000"; g.fillRect(0, 0, cv.width, cv.height); }
+  else {   // blurred at 270x480 like the export, with room around it so the edges don't fade out
+    const P = 30;
+    for (const n of ["a", "b"]) if (!blurCv[n]) { blurCv[n] = document.createElement("canvas"); blurCv[n].width = 270 + 2 * P; blurCv[n].height = 480 + 2 * P; }
+    const a = blurCv.a.getContext("2d"), b = blurCv.b.getContext("2d");
+    cut(a, 0, 0, 270 + 2 * P, 480 + 2 * P); cut(a, P, P, 270, 480);
+    b.filter = "blur(9px)"; b.drawImage(blurCv.a, 0, 0); b.filter = "none";
+    g.drawImage(blurCv.b, P, P, 270, 480, 0, 0, cv.width, cv.height);
+    g.fillStyle = "rgba(0,0,0,.4)"; g.fillRect(0, 0, cv.width, cv.height);
+  }
+  const to = box.map((v) => v * k);
+  if (lookOf(m).startsWith("wide")) { const [w, h] = wideBox(W, H); g.drawImage(src, wideAt(m, t, W, H) * (W - w), (H - h) / 2, w, h, ...to); }
+  else g.drawImage(src, 0, 0, W, H, ...to);
+}
+const stills = {};
+function still(url, then) {   // a clip's cover picture, for when the video isn't there yet
+  const im = (stills[url] ??= Object.assign(document.createElement("img"), { src: url }));
+  if (im.naturalWidth) return im;
+  im.addEventListener("load", then, { once: true }); return null;
+}
+function paintPicture(cv, m, v, t, again) {
+  const on = lookOf(m) !== "full"; cv.hidden = !on; if (!on) return;
+  const dpr = Math.min(2, devicePixelRatio || 1), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+  if (!w || !h) return;
+  const src = v && !state.noVideo && v.readyState >= 2 && v.videoWidth ? v : still(m.frame, again); if (!src) return;
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  drawLook(cv, src, src.videoWidth || src.naturalWidth, src.videoHeight || src.naturalHeight, m, src === v ? t : m.time);
+}
+const paintFocusPicture = () => { if (state.mode === "focus" && state.moments.length) paintPicture($("#focusCanvas"), cur(), V.focus, V.focus?.currentTime, paintFocusPicture); };
+function paintTile(tile, v = null) {
+  const m = state.moments[+tile.dataset.i], cv = $(".tile-look", tile);
+  if (m && cv) paintPicture(cv, m, v, v?.currentTime, () => tile.isConnected && paintTile(tile));
+}
+function paintLookCard() {
+  const m = cur(), [shape, black] = lookOf(m).split("-");
+  $$("#lookShape button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === shape)));
+  $$("#lookBack button").forEach((b) => { b.setAttribute("aria-pressed", String(shape !== "full" && b.dataset.v === (black || "blur"))); b.disabled = shape === "full"; });
+  $("#lookAll").disabled = shape === "full" && !kept().some((k) => lookOf(k) !== "full");
+  $("#pictureNote").textContent = { full: "The vertical cut fills the frame.", whole: "The whole picture, nothing cut off. The words go above it.",
+    wide: "A wider piece of the picture. It follows the frame you set in Adjust, and the words go low on it." }[shape];
+}
+// an AI's words sit in a place that suits full screen: with no place picked by hand, they follow the look
+function giveLook(m, look) {
+  m.look = look;
+  const p = m.ai && m.caps ? m.caps.place : undefined;
+  if (look && p && p[0] === 0.5 && p[1] === 0.6) m.caps = { ...m.caps, place: null };
+  else if (!look && p === null) m.caps = { ...m.caps, place: [0.5, 0.6] };
+}
+function setClipLook(shape, black) {
+  const m = cur(), look = lookKey(shape, black), before = snap(state.sel);
+  if ((look || "full") === lookOf(m)) return;
+  giveLook(m, look); save(); record(state.sel, before, `${lookName(m)} at ${fmt(m.time)}`); renderAll();
+}
+function lookOnAll() {   // this clip's look on every kept clip, each its own undo step
+  const look = lookOf(cur()) === "full" ? null : cur().look, ks = kept().filter((k) => k !== cur() && lookOf(k) !== lookOf(cur()));
+  if (!ks.length) return toast("Every kept clip already has this", "info");
+  ks.forEach((k) => { const i = state.moments.indexOf(k), before = snap(i); giveLook(k, look); record(i, before, `${lookName(k)} at ${fmt(k.time)}`); });
+  save(); renderAll();
+  toast(`${lookName(cur())[0].toUpperCase()}${lookName(cur()).slice(1)} on ${ks.length} more kept clip${ks.length === 1 ? "" : "s"}`, "info");
+}
+function wireLookCard() {
+  const pick = (id, fn) => $(id).addEventListener("click", (e) => { const b = e.target.closest("button[data-v]"); if (b && !b.disabled) { fn(b.dataset.v); b.blur(); } });
+  pick("#lookShape", (v) => setClipLook(v, lookOf(cur()).endsWith("-black")));
+  pick("#lookBack", (v) => setClipLook(lookOf(cur()).split("-")[0], v === "black"));
+  $("#lookAll").onclick = () => { lookOnAll(); $("#lookAll").blur(); };
+}
 
 /* ---------- what goes on top, on the vertical frame: the same layout brand.py draws (1080x1920 units) ---------- */
 const LOOK_STORE = "mixclip-look", even = (x) => Math.max(2, 2 * Math.round(x / 2));
@@ -433,14 +568,24 @@ function brandLayout(m) {
   const aspect = item && item.w > 0 && item.h > 0 ? item.w / item.h : 899 / 643;
   const logoW = even(Math.min(300, 215 * aspect) * k), logoH = logo ? Math.round(logoW / aspect) : 0, gap = logo ? Math.round(32 * k) : 0;
   const cw = look.font === "nippo" ? 0.6 : (VC.byKey?.[look.font]?.wide || 0.6);
-  const size = who ? Math.max(12 * k, Math.min(40 * k, (1080 - 128) / (cw * who.length))) : 0;   // long lines shrink to fit, as brand.py
-  const bw = Math.max(2, Math.round(14 * k)), lineH = who ? Math.round(size * 1.2) + 2 * bw : 0;
+  const box = frontBox(m), bw = Math.max(2, Math.round(14 * k)), room = box ? 950 - 2 * bw : 1080 - 128;
+  const size = who ? Math.max(12 * k, Math.min(40 * k, room / (cw * who.length))) : 0;   // long lines shrink to fit, as brand.py
+  const lineH = who ? Math.round(size * 1.2) + 2 * bw : 0;
   const blockH = who ? logoH + gap + lineH : logoH;
   const corner = ["tl", "tr", "bl", "br"].includes(ex.brand_corner) ? ex.brand_corner : "tl";
-  const right = !m.place && corner[1] === "r";
-  let x0 = 64, y0 = corner[0] === "b" ? 1920 - 320 - blockH : 120;
+  let right = !m.place && corner[1] === "r" ? 64 : 0, mid = false, x0 = 64, y0 = corner[0] === "b" ? 1920 - 320 - blockH : 120;
   if (m.place) { x0 = Math.round(m.place[0] * 1080); y0 = Math.round(m.place[1] * 1920); }
-  return { logo, item, who, look, logoW, logoH, gap, size, bw, x0, y0, right };
+  else if (box) {   // brand.py _look_place: words alone where the look has its line, a logo in that corner of the picture
+    const [x, y, w, h] = box, over = who && look.back === "box" ? bw : 0, tall = who ? blockH - 2 * bw + over : logoH;
+    const spot = wordsBottom(box), onPic = spot > y, caps = !!m.caps?.lines?.length && !m.caps.place;
+    if (!logo) { mid = true; right = 0; y0 = caps ? (onPic ? y : y + h) + 36 + over : spot - tall; }
+    else {
+      const left = Math.max(65, x + 36) + over;
+      if (right) right = 1080 - (Math.min(1015, x + w - 36) - over);
+      x0 = left; y0 = corner[0] === "b" && !(caps && onPic) ? Math.min(1250, y + h) - 36 - tall : y + 36;
+    }
+  }
+  return { logo, item, who, look, logoW, logoH, gap, size, bw, x0, y0, right, mid, room: box ? room : 0 };
 }
 // the logo and words as drawn, in 1080 units: their place and size, and how far in from the frame's edges the block
 // may go so the words' box stays on it (brand.layout's left, right, above and below)
@@ -471,10 +616,15 @@ function paintLook() {
     background: lk.back === "box" ? back : "transparent",
     webkitTextStroke: lk.back === "outline" ? `${2 * Math.max(2, Math.round(L.size * 0.09)) * sc}px ${back}` : "0",
     textShadow: lk.back === "shadow" ? `${d}px ${d}px 0 ${back}` : "none" });
+  if (L.room && L.who && !ov.hidden) {   // wider than its letters' average: exactly to the edges, as brand.py
+    const wide = line.getBoundingClientRect().width / screenZoom() / sc - 2 * L.bw;
+    if (wide > L.room) line.style.fontSize = `${L.size * sc * L.room / wide}px`;
+  }
   blk.dataset.align = lk.align;
   if (!blk.classList.contains("drag")) {
     blk.style.top = `${L.y0 * sc}px`;
-    if (L.right) { blk.style.left = ""; blk.style.right = `${64 * sc}px`; } else { blk.style.right = ""; blk.style.left = `${L.x0 * sc}px`; }
+    if (L.right) { blk.style.left = ""; blk.style.right = `${L.right * sc}px`; } else { blk.style.right = ""; blk.style.left = `${L.x0 * sc}px`; }
+    if (L.mid && !ov.hidden) blk.style.left = `${(540 - blockNow(L).w / 2) * sc}px`;
     if (m.place && !ov.hidden) {   // as brand.py does: a place off the frame is pulled back in
       const b = blockNow(L);
       blk.style.left = `${Math.max(b.minX, Math.min(L.x0, b.maxX)) * sc}px`; blk.style.top = `${Math.max(b.minY, Math.min(L.y0, b.maxY)) * sc}px`;
@@ -485,7 +635,8 @@ function paintLook() {
   if (document.activeElement !== inp) inp.value = m.who || "";
   inp.placeholder = m.who === "" ? "no words on this clip" : state.who ? `${state.who} (the set's line)` : "the set has no line yet: type this clip's";
   $("#clipWhoSet").disabled = m.who == null; $("#clipWhoNone").disabled = m.who === "";
-  $("#clipPlace").hidden = !m.place;
+  $("#clipPlace").hidden = !m.place; $("#clipPlace").textContent = lookOf(m) === "full" ? "BACK TO THE CORNER" : "BACK TO ITS PLACE";
+  paintLookCard();
   paintLineStyle();
   const notes = [];
   if (m.logo && !logoItem(m.logo)) notes.push("This clip's logo is no longer on the shelf, so none goes on.");
@@ -617,6 +768,10 @@ function placeCrop() {
   const land = $("#land"), crop = $("#crop"), W = land.clientWidth, H = land.clientHeight, [bw, bh] = cropBox(W, H);
   crop.style.left = `${posNow(cur()) * (W - bw)}px`;
   crop.style.top = crop.style.bottom = `${(H - bh) / 2}px`;
+  const m = cur(), shape = lookOf(m).split("-")[0], win = $("#cropWide"), [ww, wh] = shape === "wide" ? wideBox(W, H) : [W, H];
+  win.hidden = shape === "full";   // what shows in front, when that's more than the vertical frame
+  Object.assign(win.style, { width: `${ww}px`, height: `${wh}px`, top: `${(H - wh) / 2}px`, left: `${shape === "wide" ? wideAt(m, viewTime(m), W, H) * (W - ww) : 0}px` });
+  crop.classList.toggle("behind", shape !== "full");
 }
 // with moves, a new position is a keyframe at the playhead; without, it is the clip's one still frame
 function setCropX(x) {
@@ -766,10 +921,12 @@ function renderWall() {
   $("#wall").innerHTML = visible().map((i) => [state.moments[i], i]).map(([m, i]) => `
     <div class="tile ${m.state} ${i === state.sel ? "sel" : ""}" data-i="${i}" style="--i:${i};--c:var(${TYPE_VAR[m.type]})">
       <div class="vert-img" style="background-image:url(${m.frame});background-position:${cropAt(m, m.time) * 100}% 0"></div>
+      ${lookOf(m) === "full" ? "" : `<canvas class="tile-look"></canvas>`}
       <span class="type-chip">${label(m)}</span>
       ${m.state !== "new" ? `<span class="state ${m.state}">${m.state === "kept" ? "KEPT" : "SKIP"}</span>` : ""}
       <div class="tile-meta"><span class="mono">${fmt(m.time)}</span><span class="mono" title="clip length">${clock(clipLen(m))}</span></div>
     </div>`).join("");
+  $$("#wall .tile").forEach((t) => paintTile(t));
 }
 
 /* ---------- modes, selection, decisions ---------- */
@@ -898,6 +1055,8 @@ function tick() {
     v.style.objectPosition = `${x * 100}% 50%`;
     if (state.mode === "adjust") { placeCrop(); setSlider(x, true); paintMoves(v.currentTime); }
   } else if (state.mode === "adjust") paintMoves(v.currentTime);
+  if (state.mode === "focus") paintFocusPicture();
+  if (state.mode === "wall") { const tile = v.closest(".tile"); if (tile) paintTile(tile, v); }
   voiceTick(m, v.currentTime);   // the clip's voice and captions (voice.js)
   state.playing = requestAnimationFrame(tick);
 }
@@ -943,8 +1102,7 @@ function drawAdj() {
   if (v && v.readyState >= 2 && v.videoWidth) {
     const dpr = Math.min(2, devicePixelRatio || 1), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-    const vw = v.videoWidth, vh = v.videoHeight, [sw, sh] = cropBox(vw, vh);
-    cv.getContext("2d").drawImage(v, cropAt(cur(), v.currentTime) * (vw - sw), (vh - sh) / 2, sw, sh, 0, 0, w, h);
+    drawLook(cv, v, v.videoWidth, v.videoHeight, cur(), v.currentTime);
   }
   state.adjRaf = requestAnimationFrame(drawAdj);
 }
@@ -960,7 +1118,7 @@ function fitViews() {
     const availH = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - below;
     const h = Math.max(180, Math.min(availH, (wrap.clientWidth * 16) / 9));
     $("#focusVert").style.height = `${Math.floor(h)}px`;
-    paintLook(); paintCaps();
+    paintLook(); paintCaps(); paintFocusPicture();
   }
   if (state.mode === "adjust") {
     const view = $("#viewAdjust"), cs = getComputedStyle(view), main = $(".adjust-main");
@@ -974,7 +1132,7 @@ function fitViews() {
 }
 
 /* ---------- undo / redo: every keep, skip, length change and reframe ---------- */
-const FIELDS = ["state", "inBars", "outBars", "cropX", "fade", "loud", "pan", "followed", "place", "who", "logo", "voice", "caps",
+const FIELDS = ["state", "inBars", "outBars", "cropX", "fade", "loud", "pan", "followed", "place", "who", "logo", "voice", "caps", "look",
   "gone", "time", "bar", "bpm", "frame"];   // the last five change only on your own clips
 const hist = { undo: [], redo: [] };
 const snap = (i) => Object.fromEntries(FIELDS.map((f) => [f, state.moments[i][f]]));
@@ -1052,7 +1210,8 @@ function wire() {
   V.wall = document.createElement("video");
   Object.assign(V.wall, { className: "tile-video", preload: "metadata", playsInline: true, src: "/media/review.mp4" });
   for (const [mode, v] of Object.entries(V)) {
-    v.addEventListener("loadedmetadata", () => { if (v.videoWidth && v.videoHeight) state.ar = v.videoWidth / v.videoHeight; if (state.mode === "adjust") fitViews(); if (state.mode === mode) cueVideo(v); });
+    v.addEventListener("loadedmetadata", () => { if (v.videoWidth && v.videoHeight) state.ar = v.videoWidth / v.videoHeight; if (state.mode === "adjust") fitViews(); if (state.mode === mode) cueVideo(v); if (state.mode === "focus") fitViews(); });
+    if (mode === "focus") ["seeked", "loadeddata"].forEach((e) => v.addEventListener(e, paintFocusPicture));   // paused, or stepped a bar
     v.addEventListener("error", () => { state.noVideo = true; v.hidden = true; });
   }
   $("#focusVert").addEventListener("click", togglePlay);
@@ -1106,7 +1265,7 @@ function wire() {
   $("#removeBtn").onclick = () => removeClip();
   $("#newClipBtn").onclick = () => { $("#newClipBtn").blur(); startPlacing(); };
   $("#exportBtn").onclick = () => openExport();
-  wireSettings(); wireExport(); wireLook();
+  wireSettings(); wireExport(); wireLook(); wireLookCard();
   for (const [id, f] of [["optFade", "fade"], ["optLoud", "loud"]]) $("#" + id).addEventListener("change", (e) => {
     const before = snap(state.sel); cur()[f] = e.target.checked; save();
     record(state.sel, before, `${f === "fade" ? "fade" : "loudness"} ${e.target.checked ? "on" : "off"} at ${fmt(cur().time)}`);
@@ -1418,7 +1577,7 @@ function wireSettings() {
     state.moments.forEach((m) => { if (m.type === "own") m.gone = true; });
     addOwn(doc.own);
     state.moments.forEach((m) => Object.assign(m, { state: "new", inBars: m.defIn, outBars: m.defOut, cropX: 0.5, fade: true, loud: true, pan: null, followed: false,
-      place: null, who: null, logo: null, voice: null, caps: null }, doc.m[mkey(m)] || {}));
+      place: null, who: null, logo: null, voice: null, caps: null, look: null }, doc.m[mkey(m)] || {}));
     if (cur().gone) state.sel = standIn(state.sel);
     state.orphans = orphansOf(doc.m);
     if (typeof doc.who === "string") state.who = doc.who;
@@ -1428,9 +1587,9 @@ function wireSettings() {
   $("#setClear").onclick = () => {
     const mine = state.moments.filter((m) => m.type === "own" && !m.gone), n = state.moments.filter((m) => isTouched(m) || mine.includes(m)).length;
     if (!n) return toast("There's nothing to clear", "info");
-    if (!confirm(`Clear all ${n} decisions and adjustments for this set? That's every keep and skip, length, frame, logo, words, voice and captions${mine.length ? ", and the clips you made yourself" : ""}.\n\nA backup of the current list is kept next to the set${state.api ? " (review.backup-….json); RESTORE A BACKUP brings it back" : ""}.`)) return;
+    if (!confirm(`Clear all ${n} decisions and adjustments for this set? That's every keep and skip, length, frame, look, logo, words, voice and captions${mine.length ? ", and the clips you made yourself" : ""}.\n\nA backup of the current list is kept next to the set${state.api ? " (review.backup-….json); RESTORE A BACKUP brings it back" : ""}.`)) return;
     state.moments.forEach((m) => Object.assign(m, { state: "new", inBars: m.defIn, outBars: m.defOut, cropX: 0.5, fade: true, loud: true, pan: null, followed: false,
-      place: null, who: null, logo: null, voice: null, caps: null }));
+      place: null, who: null, logo: null, voice: null, caps: null, look: null }));
     if (state.found) { mine.forEach((m) => (m.gone = true)); if (cur().gone) state.sel = standIn(state.sel); }   // with nothing found, one has to stay
     state.orphans = {};
     hist.undo = []; hist.redo = []; updUndo(); save(); renderAll(); paintSettings(); toast("Cleared. The old list is backed up next to the set", "info");
@@ -1452,7 +1611,7 @@ function exportSpecs() {
   return kept().map((m) => ({ start: +clipStart(m).toFixed(3), end: +clipEnd(m).toFixed(3), crop_x: +m.cropX.toFixed(4), bpm: m.bpm,
     type: m.type, set_time: m.time, bars: m.inBars + m.outBars, fade: m.fade, loud: m.loud, ...(hasMoves(m) ? { pan: m.pan } : {}),
     ...(m.who != null ? { who: m.who } : {}), ...(m.logo != null ? { logo: m.logo } : {}), ...(m.place ? { place: m.place } : {}),
-    ...(m.voice ? { voice: { file: m.voice.file, at: m.voice.at, len: m.voice.len, back: +duckSpan(m)[1].toFixed(3) } } : {}), ...(m.caps ? { caps: m.caps } : {}) }));
+    ...(m.voice ? { voice: { file: m.voice.file, at: m.voice.at, len: m.voice.len, back: +duckSpan(m)[1].toFixed(3) } } : {}), ...(m.caps ? { caps: m.caps } : {}), ...(lookOf(m) !== "full" ? { look: m.look } : {}) }));
 }
 // what the first exported clip will be called, as export.py's clip_filename
 function firstName(m) {
@@ -1471,7 +1630,7 @@ function paintExportIdle() {
     ["Files", `${ks.length + (ex.raw_copy ? edited : 0)}${ex.raw_copy && edited ? `: ${ks.length} clip${ks.length > 1 ? "s" : ""} + ${edited} raw cop${edited > 1 ? "ies" : "y"}` : ", one per clip"}`], ...(ks.length ? [["Names", `${escH(firstName(ks[0]))}${ks.length > 1 ? ", and so on" : ""}`]] : []), ["Folder", `${escH(ex.folder || state.setInfo?.export_folder || "next to the set")}`]];
   $("#xpOpts").innerHTML = opts.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("");
   $("#xpList").innerHTML = ks.map((m) => `<li><span class="xp-name">${label(m)} · ${fmt(m.time)}</span><span class="mono dim">${clock(clipLen(m))}</span>
-    <span class="mono dim">${m.inBars + m.outBars} bars</span>${!m.fade || !m.loud ? `<span class="dim">${[!m.fade && "no fade", !m.loud && "as recorded"].filter(Boolean).join(", ")}</span>` : ""}</li>`).join("");
+    <span class="mono dim">${m.inBars + m.outBars} bars</span>${lookOf(m) !== "full" ? `<span class="dim">${lookName(m)}</span>` : ""}${!m.fade || !m.loud ? `<span class="dim">${[!m.fade && "no fade", !m.loud && "as recorded"].filter(Boolean).join(", ")}</span>` : ""}</li>`).join("");
   $("#xpRawRow").hidden = !ks.length; $("#xpRaw").checked = !!ex.raw_copy; $("#xpRaw").disabled = !edited;
   $("#xpRawNote").textContent = edited ? `A second file of each edited clip, without its logo, words, captions or voice. Its name ends in ${ex.auto_name === false ? "_raw" : "- Raw"}.` : "Nothing is on top of these clips, so they are already raw.";
   $("#xpMsg").textContent = state.api ? "" : "Export needs MixClip running: open it from its icon.";

@@ -209,3 +209,111 @@ test("a page opened without MixClip says so", async () => {
   const t = await boot({ other: { "GET /api/state": async () => [404, {}] } });
   assert.match(t.run("state.loadError"), /isn't running/);
 });
+
+// ---- clips an AI model made ----
+const AIC = (o = {}) => ({ id: "ai-1", rev: 1, time: 200, bpm: 120, inBars: 4, outBars: 6, cropX: 0.3, pan: [[192, 0.3], [198, 0.3], [198.01, 0.8]], followed: true, fade: true, loud: true,
+  note: "Hood goes up", caps: { lines: [{ text: "HI", s: 0, e: 20, words: [] }], style: {}, place: [0.5, 0.6] }, ...o });
+const AI = (list, job = "J:/night.mixclip") => ({ "GET /api/ai": async () => [200, { clips: list, job }] });
+const AIM = "state.moments.find((m)=>m.ai)";
+test("an AI's clip shows up undecided, says who made it, and saves nothing by itself", async () => {
+  const t = await boot({ put: ok, other: AI([AIC()]) }); await t.wait(400);
+  assert.deepEqual(json(t, `[label(${AIM}),${AIM}.state,${AIM}.inBars,${AIM}.outBars,${AIM}.caps.lines[0].text,hasMoves(${AIM}),shown(${AIM})]`), ["AI PICK", "new", 4, 6, "HI", true, true]);
+  assert.match(t.run(`whatHappened(${AIM})`), /^Hood goes up\. Made by an AI/); assert.ok(!t.calls.includes("PUT /api/review"));
+});
+test("a clip that comes while the window is open is announced, once", async () => {
+  const list = [], t = await boot({ put: ok, other: AI(list) });
+  list.push(AIC()); await t.run("checkAi()"); await t.run("checkAi()");
+  assert.equal(t.toasts.filter((x) => /from an AI/.test(x)).length, 1); assert.equal(t.run("state.moments.filter((m)=>m.ai).length"), 1);
+});
+test("an AI's change reaches a clip you haven't touched, and never one you have", async () => {
+  for (const [yours, want] of [["", 9], ["m.state='kept'", 6], ["m.cropX=0.9", 6], ["m.outBars=7", 7]]) {
+    const list = [AIC()], t = await boot({ put: ok, other: AI(list) });
+    t.run(`{const m=${AIM};${yours}}`); list[0] = AIC({ rev: 2, outBars: 9 }); await t.run("checkAi()");
+    assert.equal(t.run(`${AIM}.outBars`), want, yours);
+  }
+});
+test("a kept AI clip comes back kept, and still yours, after a reload", async () => {
+  let disk; const list = [AIC()], put = async (d) => { disk = d; return [200, {}]; }, t = await boot({ put, other: AI(list) });
+  t.run(`state.sel=state.moments.indexOf(${AIM});decide('kept')`); await t.wait(400);
+  list[0] = AIC({ rev: 3, outBars: 12 });
+  const u = await boot({ review: disk, put: ok, other: AI(list) });
+  assert.deepEqual(json(u, `[${AIM}.state,${AIM}.outBars,${AIM}.note,state.moments.filter((m)=>m.ai).length]`), ["kept", 6, "Hood goes up", 1]);
+});
+test("an undecided AI clip that was saved along with something else still takes the AI's change", async () => {
+  let disk; const list = [AIC()], put = async (d) => { disk = d; return [200, {}]; }, t = await boot({ put, other: AI(list) });
+  t.run("state.sel=0;decide('kept')"); await t.wait(400); list[0] = AIC({ rev: 2, outBars: 9 });
+  const u = await boot({ review: disk, put: ok, other: AI(list) }); assert.equal(u.run(`${AIM}.outBars`), 9);
+});
+test("an AI clip you removed stays removed, and undo brings it back", async () => {
+  let disk; const put = async (d) => { disk = d; return [200, {}]; }, t = await boot({ put, other: AI([AIC()]) });
+  t.run(`state.sel=state.moments.indexOf(${AIM});removeClip()`); await t.wait(400); assert.deepEqual(disk.aiGone, ["ai-1"]);
+  const u = await boot({ review: disk, put, other: AI([AIC({ rev: 5 })]) }); assert.equal(u.run("state.moments.some((m)=>m.ai)"), false);
+  u.run("state.sel=0;decide('kept')"); await u.wait(400); assert.deepEqual(disk.aiGone, ["ai-1"]);
+  t.run("undo()"); await t.wait(400); assert.deepEqual(disk.aiGone, []);
+});
+test("an AI clip never lands on a bar with your own clip, or from another set, and a bad list is ignored", async () => {
+  const mine = { v: 2, saved: 1, own: [{ time: 200, bpm: 120 }], m: { "own@200.00": KEPT } };
+  assert.equal((await boot({ review: mine, put: ok, other: AI([AIC()]) })).run("state.moments.some((m)=>m.ai)"), false);
+  assert.equal((await boot({ put: ok, other: AI([AIC()], "J:/two.mixclip") })).run("state.moments.some((m)=>m.ai)"), false);
+  assert.equal((await boot({ put: ok, other: AI([null, {}, { id: "x" }, AIC({ time: 9999 })]) })).run("state.moments.length"), 3);
+});
+
+// ---- looks: how the picture fills the frame ----
+const FONT1 = { "GET /api/fonts": async () => [200, { style: { font: "russo" }, fonts: [{ key: "russo", label: "russo", url: "x/r.ttf", lh: 1.2, wide: 0.5 }] }] };
+test("a look is chosen per clip, sent with the export, saved, and there again after a reload", async () => {
+  let disk; const t = await boot({ put: async (d) => { disk = d; return [200, {}]; } });
+  t.run("decide('kept');select(0);setClipLook('whole',false)"); await t.wait(400);
+  assert.equal(disk.m["drop@40.00"].look, "whole"); assert.equal(json(t, "exportSpecs()")[0].look, "whole"); assert.equal(t.run("lookName(cur())"), "whole picture over blur");
+  const u = await boot({ review: disk, put: ok }); assert.equal(u.run("lookOf(state.moments[0])"), "whole");
+  u.run("select(0);setClipLook('whole',true)"); assert.equal(u.run("cur().look"), "whole-black");
+  u.run("setClipLook('full',true)"); assert.equal(u.run("cur().look"), null); assert.equal(json(u, "exportSpecs()")[0].look, undefined);
+});
+test("a look on its own is saved, and undo and redo work on it", async () => {
+  const t = await boot({ put: ok }); t.run("setClipLook('wide',true)"); assert.equal(json(t, "reviewDoc().m")["drop@40.00"].look, "wide-black");
+  t.run("undo()"); assert.equal(t.run("lookOf(cur())"), "full"); assert.deepEqual(json(t, "reviewDoc().m"), {}); t.run("undo(true)"); assert.equal(t.run("cur().look"), "wide-black");
+});
+test("USE ON ALL KEPT CLIPS copies the look to the kept ones only, each its own undo step", async () => {
+  const t = await boot({ put: ok }); t.run("state.moments[0].state=state.moments[1].state='kept';select(0);setClipLook('wide',false);lookOnAll()");
+  assert.deepEqual(json(t, "state.moments.map(lookOf)"), ["wide", "wide", "full"]); assert.match(t.toasts.at(-1), /Wider picture over blur on 1 more/);
+  t.run("undo()"); assert.deepEqual(json(t, "state.moments.map(lookOf)"), ["wide", "full", "full"]);
+});
+test("a backup brings looks back, and CLEAR ALL takes them off", async () => {
+  const t = await boot({ put: ok }); t.run("decide('kept');select(0);setClipLook('wide',false)"); const doc = JSON.stringify(json(t, "reviewDoc()"));
+  t.q("#setClear").onclick(); assert.equal(t.run("lookOf(state.moments[0])"), "full");
+  t.run("state.moments[2].look='whole'");
+  t.q("#restoreFile").fire("change", { target: { files: [{ text: async () => doc }], value: "" } }); await t.wait(50);
+  assert.deepEqual(json(t, "state.moments.map(lookOf)"), ["wide", "full", "full"]);
+});
+test("a look this MixClip doesn't know shows and exports as full screen", async () => {
+  const t = await boot({ review: { v: 2, saved: 1, m: { "drop@40.00": { ...KEPT, look: "sepia" } } }, put: ok });
+  assert.equal(t.run("lookOf(state.moments[0])"), "full"); assert.equal(json(t, "exportSpecs()")[0].look, undefined);
+});
+test("the preview puts the picture and the words where the export does", async () => {
+  const t = await boot({ put: ok, other: FONT1 }); await t.wait(50);
+  const box = (look, ar) => json(t, `frontBox({look:'${look}'},${ar})`);
+  assert.deepEqual(box("whole", 16 / 9), [0, 520, 1080, 608]); assert.deepEqual(box("wide-black", 16 / 9), [0, 270, 1080, 980]); assert.equal(box("full", 1), null);
+  assert.deepEqual(box("whole", 9 / 16), [264, 270, 552, 980]);
+  assert.deepEqual(json(t, "['whole','wide'].map((look)=>wordsBottom(frontBox({look},16/9)))"), [484, 1215]);
+  assert.ok(Math.abs(t.run("wider(0.5,3840,2160)") - 0.5) < 1e-9); assert.equal(t.run("wider(0,3840,2160)"), 0); assert.equal(t.run("wider(0.3,900,1600)"), 0.5);
+  const at = json(t, "capPlaced({look:'whole',caps:{place:null}},{text:'one line',s:0,e:2},{font:'russo',size:60,back:'outline'}).at");
+  assert.ok(Math.abs(at[1] * 1920 - (484 - 36)) < 0.01);
+  assert.deepEqual(json(t, "capPlaced({look:'whole',caps:{place:[0.2,0.3]}},{text:'one line',s:0,e:2},{font:'russo',size:60,back:'outline'}).at"), [0.2, 0.3]);
+  assert.deepEqual(json(t, "capPlaced({caps:{place:null}},{text:'one line',s:0,e:2},{font:'russo',size:60,back:'outline'}).at"), [0.5, 0.68]);
+});
+test("an AI's look arrives with its clip, and changing it by hand makes the clip yours", async () => {
+  const list = [AIC({ look: "whole", caps: null })], t = await boot({ put: ok, other: AI(list) });
+  assert.equal(t.run(`lookOf(${AIM})`), "whole"); assert.ok(!t.run(`aiYours(${AIM})`));
+  list[0] = AIC({ rev: 2, look: "wide" }); await t.run("checkAi()"); assert.equal(t.run(`lookOf(${AIM})`), "wide");
+  t.run(`state.sel=state.moments.indexOf(${AIM});setClipLook('wide',true)`); assert.ok(t.run(`aiYours(${AIM})`));
+  list[0] = AIC({ rev: 3, look: "full" }); await t.run("checkAi()"); assert.equal(t.run(`lookOf(${AIM})`), "wide-black");
+});
+test("an AI clip saved before there were looks doesn't look changed by hand", async () => {
+  // the code MixClip gave this very clip on 2026-12-30, before looks
+  const t = await boot({ put: ok, other: AI([AIC()]) }); await t.wait(50);
+  assert.equal(t.run(`aiSig(${AIM})`), "pbehob"); assert.equal(t.run(`{const m={...${AIM},look:null};aiSig(m)}`), "pbehob");
+});
+test("an AI's words follow the look you pick, unless they were given a place", async () => {
+  const t = await boot({ put: ok, other: AI([AIC()]) }), pick = (s) => t.run(`state.sel=state.moments.indexOf(${AIM});setClipLook('${s}',false)`);
+  pick("whole"); assert.equal(json(t, `${AIM}.caps.place`), null); pick("full"); assert.deepEqual(json(t, `${AIM}.caps.place`), [0.5, 0.6]);
+  t.run(`${AIM}.caps={...${AIM}.caps,place:[0.5,0.3]}`); pick("wide"); assert.deepEqual(json(t, `${AIM}.caps.place`), [0.5, 0.3]);
+});

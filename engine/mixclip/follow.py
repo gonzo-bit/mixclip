@@ -7,6 +7,9 @@
   * How much: the path is smoothed over two seconds. If the DJ stays within the comfortable middle of the 9:16 window
     for the whole clip, it is one still frame. Otherwise it is cut down to the few keyframes that keep them there, at
     least two seconds apart.
+  * Camera cuts: a set filmed with several cameras is followed shot by shot. The frame jumps on the cut (two keyframes
+    a hundredth of a second apart, between the last frame of one shot and the first of the next); a shot with nobody
+    close enough, a crowd shot, is framed in the middle.
   * Between keyframes the frame eases in and out (smoothstep): starts gently, settles gently, never overshoots.
 
 Keyframes are [set time in seconds, crop position 0..1], the same crop position the screen and the export use.
@@ -31,6 +34,8 @@ SMOOTH_S = 2.0
 STILL = 0.26                   # within this overall the DJ stays in the middle 60% of the 9:16 window: one still frame
 SIMPLIFY = 0.12                # keyframes keep the DJ within about a quarter of the window from its middle
 MIN_GAP_S = 2.0
+SHOT_MIN_S = 0.3               # a cut this close to the clip's ends doesn't matter
+SAME_FRAME = 0.05              # shots framed this alike are one still frame
 
 
 def to_crop_x(cx: float, w: float = CROP_W) -> float:
@@ -84,7 +89,26 @@ def _rdp(ts: np.ndarray, xs: np.ndarray, tol: float) -> list[int]:
     return sorted(keep)
 
 
-def follow_path(people: dict, start: float, end: float, style: str = "calm") -> list[list[float]]:
+def follow_path(people: dict, start: float, end: float, style: str = "calm", cuts=()) -> list[list[float]]:
+    edges = [start, *sorted(c for c in cuts if start + SHOT_MIN_S <= c <= end - SHOT_MIN_S), end]
+    if len(edges) == 2:
+        return _shot_path(people, start, end, style)
+    shots = [_shot_path(people, a, b - (0 if b == end else 1e-6), style) for a, b in zip(edges, edges[1:])]
+    if not any(shots):
+        return []
+    path: list[list[float]] = []
+    for a, shot in zip(edges, shots):
+        shot = shot or [[round(float(a), 3), 0.5]]
+        if path:
+            path.append([round(a - 0.025, 3), path[-1][1]])   # the old shot's frame, up to its last moment
+            shot[0][0] = round(a - 0.015, 3)                  # and the new one's, in place before its first frame
+        path += shot
+    if max(x for _, x in path) - min(x for _, x in path) < SAME_FRAME:
+        return [path[0]]
+    return path
+
+
+def _shot_path(people: dict, start: float, end: float, style: str) -> list[list[float]]:
     ts, ev = _evidence(people, start, end)
     if not len(ts) or not ev.any():
         return []

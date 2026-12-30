@@ -18,6 +18,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
 
+from .looks import CLEAR, words_bottom
 from .paths import ROOT, bundled_model, data_dir
 
 FONT_DIR = ROOT / "ui" / "fonts" / "captions"
@@ -305,7 +306,9 @@ def shown_lines(lines: list[dict]) -> list[dict]:
     return out
 
 
-def ass_document(caps: dict) -> str:
+def ass_document(caps: dict, box: tuple | None = None) -> str:
+    """box: where the clip's look puts the picture (looks.py), None for full screen. Captions that weren't given a place
+    then end where the look has its words, every line on the same bottom edge."""
     st = CaptionStyle.from_dict(caps.get("style"))
     info = font_info(st.font)
     place = caps.get("place")
@@ -320,6 +323,8 @@ def ass_document(caps: dict) -> str:
         shadow = max(2.0, round(st.size * 0.06, 1))
     elif st.back == "box":
         bs, outline = 3, round(st.size * 0.22, 1)   # the box's padding
+    pad = {"box": outline, "bar": st.size * 0.3}.get(st.back, 0)
+    spot = words_bottom(box) if box and not (isinstance(place, (list, tuple)) and len(place) == 2) else None
     head = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {FW}", f"PlayResY: {FH}", "WrapStyle: 2",
             "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
@@ -340,7 +345,11 @@ def ass_document(caps: dict) -> str:
         s, e = float(line["s"]), float(line.get("until", line["e"]))   # words spread over the line as typed, shown until e
         if e <= s:
             continue
-        rws = rows(" ".join(w["w"] for w in ws), limit)
+        said = " ".join(w["w"] for w in ws)
+        rws = rows(said, max(8, int(limit / 1.2)) if box and said == said.upper() else limit)   # capitals run wider
+        if spot:
+            half = len(rws) * fs / 2 + pad
+            y = round(max(CLEAR[1] + half, spot - half))
         if st.back == "bar":
             pad = st.size * 0.3
             bh = round(len(rws) * fs + 2 * pad)
@@ -372,11 +381,11 @@ def ass_document(caps: dict) -> str:
     return "\n".join(head + events) + "\n"
 
 
-def write_ass(caps: dict, work: Path) -> str:
+def write_ass(caps: dict, work: Path, box: tuple | None = None) -> str:
     """captions.ass and its font (in fonts\\) beside FFmpeg; returns the file's name, relative to `work`."""
     st = CaptionStyle.from_dict(caps.get("style"))
     (work / "fonts").mkdir(exist_ok=True)
     font = all_fonts()[st.font][1]
     shutil.copyfile(font, work / "fonts" / font.name)
-    (work / "captions.ass").write_text(ass_document(caps), encoding="utf-8")
+    (work / "captions.ass").write_text(ass_document(caps, box), encoding="utf-8")
     return "captions.ass"
