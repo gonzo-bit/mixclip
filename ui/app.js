@@ -96,8 +96,16 @@ async function load() {
   }
   const base = "set/";
   STORE_KEY = `${STORE}:${st.set.job}`;
-  state.peaks = await (await fetch(base + "peaks.json")).json();
-  const real = await (await fetch(base + "moments.json")).json();
+  let real;
+  try {
+    state.peaks = await (await fetch(base + "peaks.json")).json();
+    real = await (await fetch(base + "moments.json")).json();
+  } catch {   // the drive went, or a file is damaged: the Sets page, with the reason
+    Object.assign(state, { api: true, noSet: true, settings: st.settings, setInfo: st.set, sets: st.sets, prep: st.prepare,
+      setsNote: `MixClip couldn't read ${st.set.name}'s files. Check its drive is plugged in, then close MixClip and open it again. `
+        + "If it still can't, forget the set and add its video again." });
+    return;
+  }
   state.moments = real.moments.map((m, i) => ({ id: i, type: m.type, time: m.time, bpm: m.bpm, score: m.score,
     bar: m.bar, inBars: m.bar - m.in_bar, outBars: m.out_bar - m.bar, frame: m.frame, cropX: 0.5, state: "new",
     anaIn: m.bar - m.in_bar, anaOut: m.out_bar - m.bar, fade: true, loud: true,
@@ -318,7 +326,10 @@ function hideNotice() { $("#notice").hidden = true; }
 async function checkSet() {
   if (!state.api || $("#setsAdd").disabled) return;   // this window is adding one itself right now
   let r; try { r = await api("GET", "/api/sets"); } catch { return; }
-  if (r.current == null || r.current === (state.setInfo?.job || "")) return;
+  if (r.current == null || r.current === (state.setInfo?.job || "")) {
+    if (!$("#setsSheet").hidden) watchSets();   // the same set: a drive plugged back in, or a set that got ready meanwhile, shows
+    return;
+  }
   const busy = VC.rec || (!state.noSet && ["#settingsSheet", "#exportSheet", "#capSheet", "#keysheet"].some((s) => !$(s).hidden));
   if (busy) return movedNotice();
   location.reload();
@@ -1025,9 +1036,25 @@ function paintClock(m, t = null) {
   const len = clipLen(m), el = $(state.mode === "adjust" ? "#adjClock" : "#focusClock");
   if (el) el.textContent = `${clock(Math.min(len, Math.max(0, t - clipStart(m))))} / ${clock(len)}`;
 }
+// The set's review copy. Its address carries the file's own stamp (/api/state), and the players get it only once a set
+// is open: in 1.1.0 they asked for a bare /media/review.mp4 before any set existed, and right after a first set got ready
+// one of them was handed that old "not found" again, which switched play off until MixClip was opened again.
+function mediaUrl(again = 0) {
+  return `/media/review.mp4?v=${encodeURIComponent(state.setInfo?.review_stamp || "0")}${again ? `&r=${again}` : ""}`;
+}
+function videoFailed(v) {   // one bad answer doesn't switch play off: the player asks again, three times
+  if (state.noVideo) return;
+  v.tries = (v.tries || 0) + 1;
+  if (v.tries > 3) { state.noVideo = state.videoBroken = true; v.hidden = true; return; }
+  const n = v.tries;
+  setTimeout(() => { if (!state.noVideo && v.tries === n) v.src = mediaUrl(n); }, 300 * n);
+}
 function startPlay(i, { hover = false } = {}) {   // while recording, the clip plays without sound: the microphone would hear it
   const v = video();
-  if (state.noVideo || !v) { toast("No review copy for this set yet, so clips can't play", "info"); return; }
+  if (state.noVideo || !v) {
+    toast(state.videoBroken ? "The review copy wouldn't load, so clips can't play. Close MixClip and open it again"
+      : "No review copy for this set yet, so clips can't play", "info"); return;
+  }
   const resume = state.resumeIdx === i;
   stopPlay();
   const m = state.moments[i];
@@ -1208,11 +1235,15 @@ function wire() {
   $("#wall").addEventListener("click", (e) => { const t = e.target.closest(".tile"); if (t) { select(+t.dataset.i); setMode("focus"); } });
   V.focus = $("#focusVideo"); V.adjust = $("#adjVideo");
   V.wall = document.createElement("video");
-  Object.assign(V.wall, { className: "tile-video", preload: "metadata", playsInline: true, src: "/media/review.mp4" });
+  Object.assign(V.wall, { className: "tile-video", preload: "metadata", playsInline: true });
+  const has = state.setInfo?.review_copy !== false;   // an older engine doesn't say: then there is one
+  if (!has) state.noVideo = true;
   for (const [mode, v] of Object.entries(V)) {
     v.addEventListener("loadedmetadata", () => { if (v.videoWidth && v.videoHeight) state.ar = v.videoWidth / v.videoHeight; if (state.mode === "adjust") fitViews(); if (state.mode === mode) cueVideo(v); if (state.mode === "focus") fitViews(); });
     if (mode === "focus") ["seeked", "loadeddata"].forEach((e) => v.addEventListener(e, paintFocusPicture));   // paused, or stepped a bar
-    v.addEventListener("error", () => { state.noVideo = true; v.hidden = true; });
+    v.addEventListener("loadedmetadata", () => { v.tries = 0; });
+    v.addEventListener("error", () => videoFailed(v));
+    if (has) v.src = mediaUrl();
   }
   $("#focusVert").addEventListener("click", togglePlay);
   $("#land").addEventListener("dblclick", togglePlay);
@@ -1511,7 +1542,8 @@ function paintPeople() {
 async function watchPeople() {
   clearTimeout(peopleT);
   if (!state.api) return;
-  try { state.people = await api("GET", "/api/people"); } catch { return; }
+  try { state.people = await api("GET", "/api/people"); }
+  catch { if (["scanning", "waiting"].includes(state.people?.state)) peopleT = setTimeout(watchPeople, 2000); return; }
   paintPeople();
   if (state.people.state === "scanning" || state.people.state === "waiting") peopleT = setTimeout(watchPeople, 2000);
   else if (state.people.state === "done" && state.peopleWasRunning) toast("People found: Follow the DJ is ready", "info");
@@ -1729,7 +1761,8 @@ async function watchSets() {
   clearTimeout(setsT);
   if (!state.api) return;
   const was = state.prep?.running;
-  try { const r = await api("GET", "/api/sets"); state.sets = r.sets; state.prep = r.prepare; } catch { return; }
+  try { const r = await api("GET", "/api/sets"); state.sets = r.sets; state.prep = r.prepare; }
+  catch { if (was || state.noSet) setsT = setTimeout(watchSets, 1500); return; }   // one failed check (the laptop slept) doesn't end the watch
   paintSets();
   if (state.prep.running) { setsT = setTimeout(watchSets, 1500); return; }
   if (was && state.prep.ok) {
@@ -1809,7 +1842,8 @@ function wireSets() {
   // the two steps a new set can do without, here too: before the first set there is no Settings page to find them on
   $$("#setsSheet input[data-set]").forEach((el) => el.addEventListener("change", () => { setPath(state.settings, el.dataset.set, el.checked); storeSettings(); }));
   wireDrops();
-  $("#prepStop").onclick = () => api("POST", "/api/prepare/cancel").then(watchSets);
+  $("#prepStop").onclick = () => api("POST", "/api/prepare/cancel", {}).then(watchSets)   // {}: the engine refuses a POST that isn't JSON
+    .catch((e) => { $("#setsErr").textContent = `Couldn't stop it: ${e.message}.`; });
   $("#prepAgain").onclick = () => setsAction("prepare", state.prep.job);
   $("#prepOpen").onclick = () => (state.setInfo?.job === state.prep.job ? reloadSaved() : setsAction("open", state.prep.job));
 }
@@ -1848,7 +1882,7 @@ function showLoadError(why) {
       + "Open another set, or check the video has its sound.";
     return;
   }
-  if (state.noSet) { $("main")?.setAttribute("inert", ""); openSets(); return; }
+  if (state.noSet) { $("main")?.setAttribute("inert", ""); openSets(); if (state.setsNote) $("#setsErr").textContent = state.setsNote; return; }
   $(".set-title").textContent = state.setInfo?.name || "";
   paintSets();
   wire(); wireVoice(); wireDevices();

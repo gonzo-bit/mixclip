@@ -139,3 +139,43 @@ def test_without_windows_own_web_view_the_chrome_window_is_used(monkeypatch):
     monkeypatch.setattr(winforms, "renderer", "mshtml")      # what pywebview falls back to: far too old for the screen
     monkeypatch.setattr(webview, "start", lambda *a, **k: pytest.fail("opened the old web view"))
     assert launch.app_window() is False
+
+
+# ---- a computer with a proxy (2027-01-01 audit) ----
+def test_the_icon_reaches_its_own_engine_directly_never_through_a_proxy(monkeypatch):
+    import http.server
+    import threading
+    import urllib.request
+
+    class Ping(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(204); self.end_headers()
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"{}")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ping)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")      # a proxy that answers nothing, as set in Windows
+        monkeypatch.delenv("no_proxy", raising=False)
+        monkeypatch.setattr(urllib.request, "_opener", None)        # urllib keeps its first opener: make it look again
+        monkeypatch.setattr(launch, "BASE", f"http://127.0.0.1:{srv.server_address[1]}")
+        said = []
+        monkeypatch.setattr(launch, "say", lambda text, error=False: said.append(text))
+        assert launch.running() is True
+        launch.add_video("D:\\Sets\\night.mp4"); launch.bye("w1")
+        assert said == []
+    finally:
+        srv.shutdown(); srv.server_close()
+
+
+def test_setup_says_what_to_close_when_no_window_is_open():
+    # the connector an AI app starts, and an engine finishing an export, both count as MixClip running, with no window
+    iss = (Path(__file__).resolve().parents[1] / "packaging" / "MixClip.iss").read_text(encoding="utf-8")
+    for name in ("SetupAppRunningError", "UninstallAppRunningError"):
+        said = next((ln for ln in iss.splitlines() if ln.startswith(name + "=")), "")
+        assert "AI app" in said and "export" in said, name

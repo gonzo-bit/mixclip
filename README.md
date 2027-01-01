@@ -31,7 +31,7 @@ Reels, TikTok and Shorts. Free, no account, and your video never leaves your com
 
 ## Install
 
-1. Download `MixClip-Setup-1.1.0.exe` from the [latest release](https://github.com/gonzo-bit/mixclip/releases/latest) (about 900 MB) and open it.
+1. Download `MixClip-Setup-1.1.1.exe` from the [latest release](https://github.com/gonzo-bit/mixclip/releases/latest) (about 900 MB) and open it.
 2. Windows will warn that it doesn't know the publisher, because the app isn't signed. Choose **More info**, then
    **Run anyway**. The release page lists the file's SHA-256 if you want to check it.
 3. Open MixClip and drop in a video.
@@ -133,6 +133,8 @@ AI app sees the frames it asks for. From source, add this to your AI app's MCP s
 
 With the installed app instead, `command` is `python\python.exe` inside MixClip's folder (`%LOCALAPPDATA%\Programs\MixClip`),
 written out in full, and the `env` line isn't needed.
+
+While the AI app is open, its connector counts as MixClip running. Quit the AI app before you update or remove MixClip.
 
 ## Good to know
 

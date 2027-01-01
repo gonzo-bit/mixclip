@@ -30,6 +30,12 @@ URL, BASE = f"http://localhost:{PORT}/", f"http://127.0.0.1:{PORT}"   # 127.0.0.
 LOG = data_dir() / "logs" / "mixclip.log"
 WEBDATA = data_dir() / "webdata"     # the window's own browser storage (mic pick, caption looks): kept between runs
 CREATE_NO_WINDOW = 0x08000000
+
+
+def local(req, timeout: float):
+    """Ask this computer's own engine, directly. urllib's default goes through a proxy set in Windows, and "bypass for
+    local addresses" there doesn't cover 127.0.0.1: the icon then never finds its engine and says it didn't start."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout)
 TITLE = "MixClip"
 VIDEOS = "Videos (*.mp4;*.mov;*.mkv;*.m4v;*.webm;*.avi;*.mts;*.m2ts)"   # as api.py's VIDEO_EXT
 
@@ -40,7 +46,7 @@ def say(text: str, error: bool = False) -> None:
 
 def running() -> bool:
     try:
-        urllib.request.urlopen(BASE + "/api/ping", timeout=2)
+        local(BASE + "/api/ping", timeout=2)
         return True
     except OSError:
         return False
@@ -50,7 +56,7 @@ def add_video(video: str) -> None:
     req = urllib.request.Request(BASE + "/api/sets", data=json.dumps({"video": video}).encode(), method="POST",
                                  headers={"Content-Type": "application/json"})
     try:
-        urllib.request.urlopen(req, timeout=30)
+        local(req, timeout=30)
     except urllib.error.HTTPError as e:
         try:
             msg = json.loads(e.read())["error"]
@@ -137,7 +143,7 @@ def bye(wid: str) -> None:
     req = urllib.request.Request(BASE + "/api/bye", data=json.dumps({"w": wid}).encode(), method="POST",
                                  headers={"Content-Type": "application/json"})
     try:
-        urllib.request.urlopen(req, timeout=3)
+        local(req, timeout=3)
     except OSError:
         pass
 

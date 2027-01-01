@@ -3,7 +3,7 @@
 ; For one person, in their own Programs folder: no administrator needed. What a person makes with MixClip (settings,
 ; logos, the list of sets) is in %LOCALAPPDATA%\MixClip and beside their videos, and neither an update nor the uninstaller touches it.
 ; /DTrial makes a copy with its own name and icons, to try out beside a real one.
-#define Version "1.1.0"
+#define Version "1.1.1"
 #ifdef Trial
   #define Name "MixClip Trial"
   #define Id "{{7A1D2C54-6B0E-4C53-9C1B-3E5B7C0F9A12}"
@@ -41,6 +41,8 @@ LZMANumBlockThreads=6
 
 [Messages]
 WelcomeLabel2=This will install [name/ver] on your computer.%n%nIt finds the drops, stops and blends in a filmed DJ set and cuts vertical clips that start and end on the bar. Everything runs on this computer; only the song names are asked online (Shazam).%n%nIt needs about 2.3 GB, plus about 2 GB for each hour of video you give it.
+SetupAppRunningError=%1 is still running, so Setup can't replace it yet.%n%nClose the MixClip window. If you connected an AI app to MixClip, such as Claude or Codex, quit that app too: closing its window may not be enough. If MixClip was finishing an export, wait for it to end.%n%nThen click OK to continue, or Cancel to exit.
+UninstallAppRunningError=%1 is still running, so it can't be removed yet.%n%nClose the MixClip window. If you connected an AI app to MixClip, such as Claude or Codex, quit that app too: closing its window may not be enough. If MixClip was finishing an export, wait for it to end.%n%nThen click OK to continue, or Cancel to exit.
 
 [Tasks]
 Name: desktopicon; Description: "Put an icon on the Desktop"

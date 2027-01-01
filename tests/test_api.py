@@ -474,3 +474,15 @@ def test_a_save_from_a_window_that_missed_a_newer_save_is_refused(job, tmp_path)
     on_disk = json.loads(job.review_json.read_text())
     assert set(on_disk["m"]) == {"b"} and "base" not in on_disk
     assert call(api, "PUT", "/api/review", {"v": 2, "saved": 400, "m": {"d": {}}})[0] == 200   # older pages send no base
+
+
+# ---- the review copy's stamp (2027-01-01: the screen asks for the video under an address of its own) ----
+def test_a_set_says_whether_it_has_a_review_copy_and_gives_it_a_stamp(job, tmp_path):
+    api, _ = scan_api(job, tmp_path, review_copy=False)
+    info = api.set_info()
+    assert info["review_copy"] is False and info["review_stamp"] == ""
+    (job.dir / "review.mp4").write_bytes(b"one")
+    first = api.set_info()
+    assert first["review_copy"] is True and first["review_stamp"]
+    (job.dir / "review.mp4").write_bytes(b"another, longer")
+    assert api.set_info()["review_stamp"] not in ("", first["review_stamp"])

@@ -309,3 +309,19 @@ def test_closing_the_window_mid_export_lets_the_export_finish(tmp_path):
     api.working = False
     assert not _serving(srv, t, 3)
     srv.server_close()
+
+
+# ---- the review copy's address (2027-01-01: play was dead right after a first set got ready) ----
+def test_the_video_is_served_under_an_address_with_a_stamp(server):
+    status, headers, body = get(server + "/media/review.mp4?v=18f3a-400&r=2", "bytes=0-9")
+    assert status == 206 and body == BODY[:10] and headers["Content-Type"] == "video/mp4"
+
+
+def test_no_video_yet_is_never_kept_by_the_browser(tmp_path):
+    srv = make_server(tmp_path, {}, port=0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        status, headers, _ = get(f"http://127.0.0.1:{srv.server_address[1]}/media/review.mp4", "bytes=0-")
+        assert status == 404 and headers["Cache-Control"] == "no-store"
+    finally:
+        srv.shutdown(); srv.server_close()

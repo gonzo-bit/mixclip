@@ -28,10 +28,16 @@ class _Handler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):  # quiet: the screen polls a lot
         pass
 
+    def send_response(self, code, message=None):
+        self._code = code
+        super().send_response(code, message)
+
     def end_headers(self):
         # screen files: the browser checks for a newer copy every time, so an update shows on the next reload
         if not self.path.startswith("/media/"):
             self.send_header("Cache-Control", "no-cache")   # screen files and each set's data: always the newest
+        elif getattr(self, "_code", 200) >= 400:
+            self.send_header("Cache-Control", "no-store")   # "no video yet" is never kept and handed to a player later
         super().end_headers()
 
     def do_HEAD(self):

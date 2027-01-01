@@ -227,7 +227,25 @@ def check_video(raw, space: Callable[[Path], float]) -> tuple[Path | None, str]:
     if not has_sound(video):
         return None, "that video has no sound, and MixClip finds the moments by listening: use a recording with its sound"
     problem = space_problem(seconds, space(video.parent))
-    return (None, problem) if problem else (video, "")
+    if problem:
+        return None, problem
+    folder = Job.for_source(video).dir   # the set's files go next to the video: find out now whether they can
+    new = not folder.exists()
+    try:
+        folder.mkdir(exist_ok=True)
+        probe = folder / f"can-write-{os.getpid()}.tmp"
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError:
+        return None, (f"MixClip keeps a set's files in a folder next to its video, and it can't write in {video.parent} "
+                      "(a read-only drive or share, or Windows is protecting that folder): copy the video to a folder of "
+                      "your own, like Videos, and add that copy")
+    if new:
+        try:
+            folder.rmdir()               # it's made for real when the set is got ready
+        except OSError:
+            pass
+    return video, ""
 
 
 class ReviewApi:
@@ -481,8 +499,13 @@ class ReviewApi:
         if self.job is None:
             return None
         j = self.job
+        try:   # the video's own stamp goes in its address on the screen, so no player gets an answer from before it existed
+            st = (j.dir / "review.mp4").stat()
+            stamp = f"{st.st_mtime_ns:x}-{st.st_size:x}"
+        except OSError:
+            stamp = ""
         return {"name": j.source.stem, "source": str(j.source), "job": str(j.dir),
-                "review_copy": (j.dir / "review.mp4").is_file(), "ready": (j.dir / "screen" / "moments.json").is_file(),
+                "review_copy": bool(stamp), "review_stamp": stamp, "ready": (j.dir / "screen" / "moments.json").is_file(),
                 "export_folder": str(self.export_root())}
 
     def sets_list(self) -> list[dict]:

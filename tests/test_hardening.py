@@ -166,3 +166,17 @@ def test_the_longest_words_allowed_stay_inside_the_frame():
         x = 1080 - 64 - width if corner == "tr" else float(L["text_x"])
         assert 0 <= x and x + width <= 1080
     assert len(layout(spec(who="y" * 200), BrandSpec(), 1080, 1920)["who"]) == 80
+
+
+# ---- a video where MixClip can't keep the set's files (2027-01-01 audit) ----
+def test_a_video_whose_folder_cant_take_the_sets_files_is_refused_in_plain_words(tmp_path):
+    import subprocess
+    video = tmp_path / "night.mp4"
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=2",
+                    "-f", "lavfi", "-i", "sine=duration=2", "-c:v", "libx264", "-c:a", "aac", "-shortest", str(video)], check=True)
+    (tmp_path / "night.mixclip").write_text("in the way", encoding="utf-8")   # stands in for a folder Windows won't let us write
+    got, why = check_video(str(video), lambda p: 1e12)
+    assert got is None and "can't write" in why and "copy the video" in why and "WinError" not in why
+    (tmp_path / "night.mixclip").unlink()
+    got, why = check_video(str(video), lambda p: 1e12)
+    assert got == video and why == "" and not (tmp_path / "night.mixclip").exists()   # nothing left behind by the check

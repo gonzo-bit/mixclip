@@ -317,3 +317,77 @@ test("an AI's words follow the look you pick, unless they were given a place", a
   pick("whole"); assert.equal(json(t, `${AIM}.caps.place`), null); pick("full"); assert.deepEqual(json(t, `${AIM}.caps.place`), [0.5, 0.6]);
   t.run(`${AIM}.caps={...${AIM}.caps,place:[0.5,0.3]}`); pick("wide"); assert.deepEqual(json(t, `${AIM}.caps.place`), [0.5, 0.3]);
 });
+
+// ---- the review copy (2027-01-01: on another computer, play was dead right after the first set got ready) ----
+test("each player asks for the set's own video, under an address no earlier answer can match", async () => {
+  const t = await boot();
+  for (const v of ["V.focus", "V.adjust", "V.wall"]) assert.equal(t.run(`${v}.src`), "/media/review.mp4?v=s1");
+  assert.ok(!t.run("state.noVideo"));
+});
+test("a player that fails asks again, and play stays on", async () => {
+  const t = await boot();
+  t.q("#focusVideo").fire("error"); await t.wait(400);
+  assert.ok(!t.run("state.noVideo")); assert.equal(t.q("#focusVideo").src, "/media/review.mp4?v=s1&r=1"); assert.ok(!t.q("#focusVideo").hidden);
+  t.q("#focusVideo").fire("loadedmetadata"); t.q("#focusVideo").fire("error"); await t.wait(400);
+  assert.equal(t.q("#focusVideo").src, "/media/review.mp4?v=s1&r=1");   // it had loaded, so the count starts again
+});
+test("a player that keeps failing says the video wouldn't load, not that there is none", async () => {
+  const t = await boot();
+  for (const ms of [400, 700, 1000]) { t.q("#focusVideo").fire("error"); await t.wait(ms); }
+  assert.ok(!t.run("state.noVideo"));
+  t.q("#focusVideo").fire("error");
+  assert.ok(t.run("state.noVideo")); t.run("startPlay(0)");
+  assert.match(t.toasts.at(-1), /wouldn't load/); assert.doesNotMatch(t.toasts.at(-1), /No review copy/);
+});
+test("a set with no review copy asks for no video and says so on play", async () => {
+  const t = await boot({ set: { review_copy: false, review_stamp: "" } });
+  assert.ok(!t.q("#focusVideo").src); assert.ok(t.run("state.noVideo")); t.run("startPlay(0)");
+  assert.match(t.toasts.at(-1), /No review copy/);
+});
+
+// ---- a first set getting ready (2027-01-01 audit: things that froze the Sets page on someone else's computer) ----
+const J = "J:/night.mixclip";
+const setRow = (o = {}) => ({ name: "night", source: "J:/night.mp4", job: J, ready: false, found: true, kept: 0, preparing: true, queued: false, current: true, ...o });
+const RUNNING = { running: true, job: J, name: "night", steps: { audio: { state: "running", fraction: 0.4 } }, ok: false, cancelled: false, error: "", warnings: [] };
+const DONE = { ...RUNNING, running: false, ok: true };
+const firstSet = (sets) => ({ put: ok, set: { ready: false }, stSets: [setRow()], stPrep: RUNNING, other: { "GET /api/sets": sets } });
+test("STOP while a set gets ready reaches the engine, and says so if it can't", async () => {
+  const t = await boot(firstSet(async () => [200, { sets: [setRow()], prepare: RUNNING, current: J }]));
+  t.hdrs.length = 0; t.q("#prepStop").onclick(); await t.wait(30);
+  const post = t.hdrs.find((h) => h[0] === "POST" && h[1] === "/api/prepare/cancel");
+  assert.equal(JSON.parse(post[2])["Content-Type"], "application/json");   // the engine refuses any other POST
+  const u = await boot({ ...firstSet(async () => [200, { sets: [setRow()], prepare: RUNNING, current: J }]), });
+  u.run(`api = async (m, p) => { if (p === "/api/prepare/cancel") throw new Error("it is saving a step"); return { sets: [], prepare: {} }; }`);
+  u.q("#prepStop").onclick(); await u.wait(30);
+  assert.match(u.q("#setsErr").textContent, /saving a step/);
+});
+for (const [what, bad] of [["an error from the engine", [500, { error: "x" }]], ["a dropped connection", "__NET__"]]) {
+  test(`a first set still opens by itself after ${what} during getting ready`, async () => {
+    let n = 0;
+    const t = await boot(firstSet(async () => (++n === 2 ? bad : [200, { sets: [setRow()], prepare: n > 2 ? DONE : RUNNING, current: J }])));
+    await t.wait(5200);
+    assert.ok(n >= 3); assert.ok(t.calls.includes("RELOAD"));
+  });
+}
+test("coming back to the window brings the Sets page up to date", async () => {
+  let back = false;
+  const row = () => setRow({ preparing: false, ready: true, found: back });
+  const t = await boot({ put: ok, set: { ready: false }, stSets: [row()], stPrep: {}, other: { "GET /api/sets": async () => [200, { sets: [row()], prepare: {}, current: J }] } });
+  await t.wait(100);
+  assert.match(t.q("#setsList").innerHTML, /can't find/);
+  back = true;                                   // the drive is plugged in again
+  for (const f of t.win.focus || []) await f();
+  await t.wait(200);
+  assert.doesNotMatch(t.q("#setsList").innerHTML, /can't find/); assert.match(t.q("#setsList").innerHTML, /data-act="open"/);
+});
+test("a set whose files can't be read says so, with TRY AGAIN, instead of a dead screen", async () => {
+  const t = await boot({ put: ok, other: { "GET set/peaks.json": async () => [404, "__HTML__"] } });
+  await t.wait(100);
+  assert.equal(t.q("#setsSheet").hidden, false); assert.match(t.q("#setsErr").textContent, /couldn't read night's files/);
+});
+test("the people scan keeps being watched after a failed check", async () => {
+  let n = 0;
+  const t = await boot({ put: ok, other: { "GET /api/people": async () => (++n === 2 ? [500, {}] : [200, { state: n > 2 ? "done" : "scanning", fraction: 0.37, error: "" }]) } });
+  await t.wait(6500);
+  assert.equal(t.run("state.people.state"), "done");
+});
