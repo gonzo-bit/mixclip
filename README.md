@@ -3,6 +3,7 @@
 <p align="center">Finds the drops, transitions and stops in a filmed DJ set, and cuts vertical clips that start and end on the bar.</p>
 <p align="center">
   <a href="https://github.com/gonzo-bit/mixclip/releases/latest"><b>Download for Windows</b></a> ·
+  <a href="https://github.com/aa-phan/mixclip/releases/download/v1.1.1-mac/MixClip-1.1.1-mac.dmg"><b>Download for Mac</b></a> ·
   <a href="https://gonzo-bit.github.io/mixclip/">Website</a> ·
   <a href="https://github.com/gonzo-bit/mixclip/issues">Report a problem</a>
 </p>
@@ -38,6 +39,15 @@ Reels, TikTok and Shorts. Free, no account, and your video never leaves your com
 
 **You need** Windows 11 (64-bit), 2.3 GB for the app and about 2 GB for each hour of video. Windows 10 may work but
 hasn't been tried.
+
+### On a Mac with an Apple chip
+
+1. Download [`MixClip-1.1.1-mac.dmg`](https://github.com/aa-phan/mixclip/releases/download/v1.1.1-mac/MixClip-1.1.1-mac.dmg) (934 MB), open it, and drag MixClip onto Applications.
+2. Open MixClip. The Mac will block it the first time, because the app isn't signed. Go to System Settings, **Privacy & Security**,
+   scroll down and choose **Open Anyway**.
+3. Drop in a video.
+
+It needs macOS 15 and 1.9 GB for the app. Everything is inside it, so there's nothing else to install.
 
 ## Use it
 
@@ -90,7 +100,7 @@ py -3.12 -m venv .venv
 `get_models.py` downloads the three models (about 650 MB) and checks each against a known checksum. With an NVIDIA card,
 PyTorch's CUDA version makes finding the beats about six times faster; see [pytorch.org](https://pytorch.org/get-started/locally/).
 
-### On a Mac
+### From source on a Mac
 
 You need a Mac with an Apple chip, and [Homebrew](https://brew.sh). Homebrew's plain `ffmpeg` can't convert an iPhone's HDR video or
 draw words, so get `ffmpeg-full`; MixClip finds it by itself.
@@ -106,10 +116,7 @@ python3.12 -m venv .venv
 ```
 
 To make the Mac app, run `packaging/build-mac.sh`. It gives `dist/MixClip-<version>-mac.dmg` (about 930 MB): open it and drag
-MixClip onto Applications. The app has everything inside it, Python and FFmpeg included, and needs macOS 15.
-
-The app isn't signed with an Apple developer certificate, so a Mac that downloads it won't open it the first time. Try once,
-then choose **Open Anyway** in System Settings, Privacy & Security. Settings, logos and the list of sets are in
+MixClip onto Applications. The app has everything inside it, Python and FFmpeg included, and needs macOS 15. Settings, logos and the list of sets are in
 `~/Library/Application Support/MixClip`.
 
 <details>
@@ -160,7 +167,7 @@ While the AI app is open, its connector counts as MixClip running. Quit the AI a
 
 ## Good to know
 
-- The download is for Windows. On a Mac, build the app yourself for now ([how](#on-a-mac)).
+- Windows, and Macs with an Apple chip. There's no version for Intel Macs.
 - Song names are Shazam's best guess. Remixes and unreleased tracks are often wrong or missing.
 - Fast export only uses NVIDIA cards so far. Others export on the processor.
 - The music in your clips belongs to the people who made it. Check the rules of wherever you post.
