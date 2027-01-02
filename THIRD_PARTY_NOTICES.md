@@ -11,11 +11,6 @@ version 3 (`licenses\ffmpeg\LICENSE`). MixClip runs them as separate programs. T
 https://github.com/FFmpeg/FFmpeg, tag n9.0.2, and `licenses\ffmpeg\README.txt` lists the libraries in the build with
 their versions and sources.
 
-The Mac app has FFmpeg 9.1 instead (`bin/ffmpeg` and `bin/ffprobe`), the static build for Apple chips from
-https://ffmpeg.martin-riedl.de, passed on unchanged under the same licence. Its source is at the same place, tag n9.1, and
-`licenses/ffmpeg/README.txt` lists the libraries in it. Its window uses PyObjC (MIT) in place of pythonnet, and its Python is the
-python-build-standalone build (https://github.com/astral-sh/python-build-standalone).
-
 ## Models
 
 | Model | What it does here | Licence |
