@@ -183,9 +183,10 @@ class _Handler(SimpleHTTPRequestHandler):
 
 class _OnePerPort(ThreadingHTTPServer):
     """The standard server asks for SO_REUSEADDR, which on Windows lets a second server take a port that is already
-    in use, silently. Ask for the port exclusively instead, so a second launch fails with an error."""
+    in use, silently. Ask for the port exclusively instead, so a second launch fails with an error. Elsewhere it refuses
+    a second server anyway, and without it the port stays shut for half a minute after MixClip closes."""
 
-    allow_reuse_address = False
+    allow_reuse_address = not hasattr(socket, "SO_EXCLUSIVEADDRUSE")
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows only
