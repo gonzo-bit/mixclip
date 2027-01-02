@@ -90,6 +90,28 @@ py -3.12 -m venv .venv
 `get_models.py` downloads the three models (about 650 MB) and checks each against a known checksum. With an NVIDIA card,
 PyTorch's CUDA version makes finding the beats about six times faster; see [pytorch.org](https://pytorch.org/get-started/locally/).
 
+### On a Mac
+
+You need a Mac with an Apple chip, and [Homebrew](https://brew.sh). Homebrew's plain `ffmpeg` can't convert an iPhone's HDR video or
+draw words, so get `ffmpeg-full`; MixClip finds it by itself.
+
+```sh
+brew install python@3.12 ffmpeg-full
+git clone https://github.com/gonzo-bit/mixclip.git
+cd mixclip
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python tools/get_models.py
+.venv/bin/python tools/launch.pyw
+```
+
+To make the Mac app, run `packaging/build-mac.sh`. It gives `dist/MixClip-<version>-mac.dmg` (about 930 MB): open it and drag
+MixClip onto Applications. The app has everything inside it, Python and FFmpeg included, and needs macOS 15.
+
+The app isn't signed with an Apple developer certificate, so a Mac that downloads it won't open it the first time. Try once,
+then choose **Open Anyway** in System Settings, Privacy & Security. Settings, logos and the list of sets are in
+`~/Library/Application Support/MixClip`.
+
 <details>
 <summary><b>Tests, the installer, and where things are</b></summary>
 
@@ -138,7 +160,7 @@ While the AI app is open, its connector counts as MixClip running. Quit the AI a
 
 ## Good to know
 
-- Windows only for now.
+- The download is for Windows. On a Mac, build the app yourself for now ([how](#on-a-mac)).
 - Song names are Shazam's best guess. Remixes and unreleased tracks are often wrong or missing.
 - Fast export only uses NVIDIA cards so far. Others export on the processor.
 - The music in your clips belongs to the people who made it. Check the rules of wherever you post.

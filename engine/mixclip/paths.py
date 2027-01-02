@@ -63,7 +63,7 @@ def say_running() -> bool:
 def use_bundled(root: Path = ROOT) -> None:
     """An installed copy brings its own FFmpeg: found before any other."""
     folder, path = str(root / "bin"), os.environ.get("PATH", "")
-    if (root / "bin" / "ffmpeg.exe").is_file() and path.split(os.pathsep)[0] != folder:
+    if any((root / "bin" / name).is_file() for name in ("ffmpeg.exe", "ffmpeg")) and path.split(os.pathsep)[0] != folder:
         os.environ["PATH"] = folder + os.pathsep + path
 
 

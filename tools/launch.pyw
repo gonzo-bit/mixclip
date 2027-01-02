@@ -7,6 +7,9 @@ people scan: those finish first). A second click on the icon brings the open win
 the icon is added as a set. Anything the engine prints goes to
 %LOCALAPPDATA%\\MixClip\\logs\\mixclip.log. If the window can't be made, the
 screen opens as a Chrome (or Edge) app window instead, as before.
+
+On a Mac it is the same window, on the system's own WebKit, and MixClip.app runs it (packaging/build-mac.sh). The Dock
+brings an open window back, and without a window the screen opens in the usual browser.
 """
 from __future__ import annotations
 
@@ -30,6 +33,7 @@ URL, BASE = f"http://localhost:{PORT}/", f"http://127.0.0.1:{PORT}"   # 127.0.0.
 LOG = data_dir() / "logs" / "mixclip.log"
 WEBDATA = data_dir() / "webdata"     # the window's own browser storage (mic pick, caption looks): kept between runs
 CREATE_NO_WINDOW = 0x08000000
+MAC = sys.platform == "darwin"
 
 
 def local(req, timeout: float):
@@ -41,6 +45,10 @@ VIDEOS = "Videos (*.mp4;*.mov;*.mkv;*.m4v;*.webm;*.avi;*.mts;*.m2ts)"   # as api
 
 
 def say(text: str, error: bool = False) -> None:
+    if MAC:
+        subprocess.run(["osascript", "-e", "on run a", "-e", 'display alert "MixClip" message (item 1 of a)', "-e", "end run", text],
+                       capture_output=True)
+        return
     ctypes.windll.user32.MessageBoxW(None, text, "MixClip", 0x10 if error else 0x40)
 
 
@@ -74,7 +82,8 @@ def engine_env() -> dict:
 
 def engine_command(video: str | None) -> list[str]:
     """The engine, on the same Python as this window (the source's .venv, or the one an installed copy brings)."""
-    return [str(Path(sys.executable).with_name("python.exe")), "-X", "utf8", "-u", "-m", "mixclip", "review",
+    python = sys.executable if MAC else str(Path(sys.executable).with_name("python.exe"))
+    return [python, "-X", "utf8", "-u", "-m", "mixclip", "review",
             *([video] if video else []), "--port", str(PORT), "--quit-when-idle"]
 
 
@@ -86,7 +95,7 @@ def start(video: str | None) -> bool:
     log.write(f"\n--- started {time.strftime('%Y-%m-%d %H:%M:%S')}\n"); log.flush()
     # a hidden console (not none at all), so FFmpeg and the rest started by the engine don't open windows either
     proc = subprocess.Popen(engine_command(video), cwd=ROOT / "engine", env=engine_env(), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                            creationflags=CREATE_NO_WINDOW)
+                            creationflags=0 if MAC else CREATE_NO_WINDOW)
     for _ in range(120):                                   # up to 30 s (a first start loads a lot)
         if running():
             return True
@@ -110,6 +119,9 @@ def browser() -> str | None:
 
 
 def chrome_window() -> None:
+    if MAC:
+        subprocess.run(["open", URL], check=False)
+        return
     exe = browser()
     if exe:
         subprocess.Popen([exe, f"--app={URL}"])
@@ -119,6 +131,8 @@ def chrome_window() -> None:
 
 def front_window() -> bool:
     """Bring an open MixClip window to the front (a second click on the icon); False if there is none."""
+    if MAC:                                                 # the Dock does this for an app that is open
+        return False
     from ctypes import wintypes
     user32, found = ctypes.windll.user32, []
 
@@ -183,6 +197,16 @@ def window_size(px_wide: int, px_high: int, dpi: int) -> tuple[int, int]:
     return (max(1000, min(1600, int(px_wide / scale * 0.9))), max(640, min(1000, int(px_high / scale * 0.9))))
 
 
+def screen_size() -> tuple[int, int, int]:
+    """The screen's width and height, and the dots per inch they are counted in."""
+    if MAC:
+        from AppKit import NSScreen
+        size = NSScreen.mainScreen().visibleFrame().size    # in points, so a sharp screen needs no scaling
+        return int(size.width), int(size.height), 96
+    user32 = ctypes.windll.user32
+    return user32.GetSystemMetrics(0), user32.GetSystemMetrics(1), user32.GetDpiForSystem()
+
+
 def fill_screen(window) -> None:
     """Maximise once the window is up: pywebview 6.2.1 drops maximized=True on Windows."""
     if window.events.shown.wait(20):
@@ -193,25 +217,28 @@ def app_window() -> bool:
     """MixClip's own window; returns when it's closed. False if it couldn't be made (then Chrome is used)."""
     try:
         import webview
-        from webview.platforms import winforms
+        if not MAC:
+            from webview.platforms import winforms
     except Exception:                                       # noqa: BLE001: not there, or .NET won't load
         return False
-    if winforms.renderer != "edgechromium":                 # no WebView2 on this computer
-        return False
-    # its own taskbar button and icon, not Python's
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MixClip.App")
+    if not MAC:
+        if winforms.renderer != "edgechromium":             # no WebView2 on this computer
+            return False
+        # its own taskbar button and icon, not Python's
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MixClip.App")
     wid = "app-" + uuid.uuid4().hex[:12]
     webview.settings["ALLOW_DOWNLOADS"] = True              # DOWNLOAD A BACKUP asks where to save it
     webview.settings["OPEN_DEVTOOLS_IN_DEBUG"] = False
-    user32 = ctypes.windll.user32
-    width, height = window_size(user32.GetSystemMetrics(0), user32.GetSystemMetrics(1), user32.GetDpiForSystem())
+    width, height = window_size(*screen_size())
     bridge = Bridge()
     bridge._window = window = webview.create_window(
         TITLE, f"{URL}?w={wid}", width=width, height=height, min_size=(1000, 640), maximized=True,
         background_color="#0D0C0A", text_select=True, js_api=bridge)
     listen_for_drops(window)
+    if MAC:                                                 # Quit in the menu ends this process there and then: say bye before it
+        window.events.closing += lambda: bye(wid)
     try:
-        webview.start(fill_screen, window, private_mode=False, storage_path=str(WEBDATA), icon=str(ROOT / "ui" / "mixclip.ico"))
+        webview.start(fill_screen, window, private_mode=False, storage_path=str(WEBDATA), icon=str(ROOT / "ui" / ("icon.png" if MAC else "mixclip.ico")))
     except Exception:                                       # noqa: BLE001: no WebView2, or pywebview broke
         import traceback
         with LOG.open("a", encoding="utf-8") as log:

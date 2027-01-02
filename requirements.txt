@@ -58,6 +58,12 @@ pydantic==2.14.4
 pydantic_core==2.50.5
 Pygments==2.21.0
 pytest==9.2.0
+pyobjc-core==13.1; sys_platform == "darwin"
+pyobjc-framework-Cocoa==13.1; sys_platform == "darwin"
+pyobjc-framework-Quartz==13.1; sys_platform == "darwin"
+pyobjc-framework-Security==13.1; sys_platform == "darwin"
+pyobjc-framework-UniformTypeIdentifiers==13.1; sys_platform == "darwin"
+pyobjc-framework-WebKit==13.1; sys_platform == "darwin"
 pythonnet==3.2.1; sys_platform == "win32"
 pywebview==6.2.1
 PyYAML==6.0.4
