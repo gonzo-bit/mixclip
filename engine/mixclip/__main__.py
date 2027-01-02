@@ -17,7 +17,7 @@ from pathlib import Path
 from .analyse import analyse
 from .ingest import extract_audio
 from .job import Job
-from .paths import ROOT, bring_over, data_dir, say_running, use_bundled
+from .paths import ROOT, bring_over, data_dir, say_running, use_bundled, use_mac_ffmpeg
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -41,6 +41,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("mcp", help="the connector for AI models (started by the AI app)")
     args = p.parse_args(argv)
     say_running()
+    use_mac_ffmpeg()
     use_bundled()
     bring_over()
     settings, sets = data_dir() / "settings.json", data_dir() / "sets.json"

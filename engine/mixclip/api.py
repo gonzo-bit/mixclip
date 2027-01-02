@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import traceback
 import time
@@ -85,6 +86,13 @@ def normalize_settings(d: dict | None) -> dict:
     return {"export": export, "clips": clips, "screen": screen,
             "people": {"auto": pe["auto"] if isinstance(pe.get("auto"), bool) else True},
             "songs": {"auto": so["auto"] if isinstance(so.get("auto"), bool) else True}}
+
+
+def _open_folder(folder: Path) -> None:
+    if sys.platform == "darwin":
+        subprocess.run(["open", str(folder)], check=False)
+    else:
+        os.startfile(str(folder))  # type: ignore[attr-defined]
 
 
 def _num(v) -> float:
@@ -264,7 +272,7 @@ class ReviewApi:
         self.save_lock = threading.Lock()       # one save of the decisions at a time
         self.scan = {"running": False, "fraction": 0.0, "error": "", "job": ""}
         self.scan_stop = threading.Event()
-        self.opener = opener or (lambda p: os.startfile(str(p)))  # type: ignore[attr-defined]
+        self.opener = opener or _open_folder
         self.lock = threading.Lock()
         self.cancel = threading.Event()
         self.status = self._idle()

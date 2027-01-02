@@ -86,7 +86,8 @@ class PoseModel:
 
         opts = ort.SessionOptions()
         opts.log_severity_level = 3  # DirectML's "some nodes run on the processor" notice is expected
-        self.session = ort.InferenceSession(str(path), opts, providers=["DmlExecutionProvider", "CPUExecutionProvider"])
+        card = [p for p in ("DmlExecutionProvider",) if p in ort.get_available_providers()]   # Windows only
+        self.session = ort.InferenceSession(str(path), opts, providers=[*card, "CPUExecutionProvider"])
         self.input = self.session.get_inputs()[0].name
 
     def __call__(self, img: np.ndarray) -> list[list]:

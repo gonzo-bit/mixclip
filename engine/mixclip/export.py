@@ -343,7 +343,7 @@ def measure_loudness(src: Path, spec: ClipSpec, settings: ExportSettings, ffmpeg
 
 def check_clip(path: Path, spec: ClipSpec, settings: ExportSettings, fps: float, ffprobe: str = "ffprobe") -> list[str]:
     try:
-        r = subprocess.run([ffprobe, "-v", "error", "-show_entries", "stream=codec_type,width,height,duration",
+        r = subprocess.run([ffprobe, "-v", "error", "-show_entries", "stream=codec_type,width,height,duration,avg_frame_rate",
                             "-of", "json", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True)
         streams = {s["codec_type"]: s for s in json.loads(r.stdout)["streams"]}
     except (subprocess.CalledProcessError, json.JSONDecodeError, KeyError):
@@ -355,7 +355,12 @@ def check_clip(path: Path, spec: ClipSpec, settings: ExportSettings, fps: float,
     if (int(v["width"]), int(v["height"])) != (settings.width, settings.height):
         problems.append(f"size is {v['width']}x{v['height']}, should be {settings.width}x{settings.height}")
     vd = float(v.get("duration", 0))
-    if abs(vd - spec.duration) > 1 / fps + 0.002:
+    frame = 1 / fps
+    num, _, den = str(v.get("avg_frame_rate", "")).partition("/")
+    real = int(num) / int(den) if num.isdigit() and den.isdigit() and int(den) else 0.0
+    if 0 < real < 0.95 * fps:   # a phone's frame rate moves, and its file names the fastest: go by the frames really there
+        frame = 1.5 / real
+    if abs(vd - spec.duration) > frame + 0.002:
         problems.append(f"clip is {vd:.2f} s, should be {spec.duration:.2f} s ({spec.bars} bars)")
     if not a:
         problems.append("no sound in the file")

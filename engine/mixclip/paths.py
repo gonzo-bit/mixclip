@@ -5,20 +5,25 @@ without touching them: settings.json, sets.json, logos\\, logs\\, webdata\\ (the
 can fill in themselves:
   fonts\\          any .ttf or .otf put here joins the font lists
   spellings.txt    names the captions should spell one way, one a line: night wave = NIGHTWAVE
+On a Mac they live in ~/Library/Application Support/MixClip.
 MIXCLIP_DATA points somewhere else (the tests do). An installed copy also has bin\\ (FFmpeg) and models\\ in it.
 """
 from __future__ import annotations
 
 import os
 import shutil
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+MAC_FFMPEG = ("/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/bin")   # Apple chip, Intel
 RUNNING = "MixClipRunning"   # setup and uninstall look for this name, and ask for MixClip to be closed first
 
 
 def data_dir() -> Path:
     own = os.environ.get("MIXCLIP_DATA")
+    if sys.platform == "darwin" and not own:
+        return Path.home() / "Library" / "Application Support" / "MixClip"
     return Path(own) if own else Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "MixClip"
 
 
@@ -47,7 +52,9 @@ def bring_over(root: Path = ROOT, data: Path | None = None) -> list[str]:
 
 def say_running() -> bool:
     """Holds the name setup looks for, until this process ends. Both the window and the engine do: the engine can
-    outlive the window while it finishes an export."""
+    outlive the window while it finishes an export. Only Windows has that setup; elsewhere there is nothing to hold."""
+    if sys.platform != "win32":
+        return False
     import ctypes
 
     return bool(ctypes.windll.kernel32.CreateMutexW(None, False, RUNNING))
@@ -58,6 +65,19 @@ def use_bundled(root: Path = ROOT) -> None:
     folder, path = str(root / "bin"), os.environ.get("PATH", "")
     if (root / "bin" / "ffmpeg.exe").is_file() and path.split(os.pathsep)[0] != folder:
         os.environ["PATH"] = folder + os.pathsep + path
+
+
+def use_mac_ffmpeg(folders: tuple[str, ...] = MAC_FFMPEG) -> None:
+    """On a Mac, Homebrew's ffmpeg-full before its plain ffmpeg, which can't turn HDR into ordinary video (zscale) or
+    draw words (drawtext, ass). Homebrew keeps it off the PATH, so it is put there for this process only."""
+    if sys.platform != "darwin":
+        return
+    path = os.environ.get("PATH", "")
+    for folder in folders:
+        if (Path(folder) / "ffmpeg").is_file():
+            if path.split(os.pathsep)[0] != folder:
+                os.environ["PATH"] = folder + os.pathsep + path
+            return
 
 
 def bundled_model(name: str) -> str | None:
